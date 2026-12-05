@@ -6001,14 +6001,9 @@ fn stock_vf_begin(
         stock_vf_prepare(io, &seed)?;
         stock_vf_start(io)?;
     }
-    // The original's get-voltage handler returns the raw reply word. On this
-    // PCIe VBIOS at the INIT point it is a code (0xc0), not uV, while the
-    // PWM-derived rail is 718750; the SXM2 fork's equality check cannot gate
-    // the start here. Record both and let the change's rail readback verify.
-    let observed = runtime_pmu_volt_query_logic_rail_raw(io)?;
-    if observed != initial_uv {
-        io.parts.notes.note(NOTE_STOCK_VF + 0xee, initial_uv);
-    }
+    // The probe must return before the VOLT get below: with the groups not
+    // started that get fails 0x56 and would abort the probe before the
+    // late SSMD read.
     let extra_uv = unsafe { nv_rs_v100_p0_rail_extra_uv() };
     if unsafe { nv_rs_v100_ssmd_probe() } {
         // W16 probe: the PMU table is published by the time the post-FECS
@@ -6030,6 +6025,14 @@ fn stock_vf_begin(
             ticks: 0,
             vfe_started: false,
         });
+    }
+    // The original's get-voltage handler returns the raw reply word. On this
+    // PCIe VBIOS at the INIT point it is a code (0xc0), not uV, while the
+    // PWM-derived rail is 718750; the SXM2 fork's equality check cannot gate
+    // the start here. Record both and let the change's rail readback verify.
+    let observed = runtime_pmu_volt_query_logic_rail_raw(io)?;
+    if observed != initial_uv {
+        io.parts.notes.note(NOTE_STOCK_VF + 0xee, initial_uv);
     }
     let change = match stock_vf_plan(io, target_khz, extra_uv) {
         Ok(change) => change,
