@@ -190,6 +190,7 @@ unsafe extern "C" {
     fn nv_rs_v100_p0_gpc_max_ndiv() -> u32;
     fn nv_rs_v100_vf_ndiv() -> u32;
     fn nv_rs_v100_vfe_invalidate() -> bool;
+    fn nv_rs_v100_ssmd_probe() -> bool;
     fn nv_rs_v100_vf_period() -> u32;
     fn nv_rs_v100_vf_settle() -> u32;
     fn nv_rs_v100_p0_rail_extra_uv() -> u32;
@@ -5573,6 +5574,59 @@ fn stock_vf_target_khz(pci: *mut c_void) -> u32 {
 /// regions go in, so the PMU reads exactly what the original left there.
 #[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
+/// Log the PMU's super-surface member descriptors (SSMD table) at offset 0.
+///
+/// The table is 32 members x 16 bytes (`id`, `offset`, `size`, `rsvd`). The
+/// first four raw members and every 0x410-byte member are logged so the
+/// unit-0x0c client group can be placed at our assigned offset rather than
+/// the stock literal 0x43a60.
+fn ssmd_log(
+    io: &mut PmuIo<'_, '_>,
+    member_base: u32,
+    id_base: u32,
+    count_note: u32,
+) -> Result<(), NvStatus> {
+    let mut members = 0u32;
+    for index in 0..32usize {
+        let at = io.surface_at(index as u32 * 16, 16)?;
+        let mut storage = core::mem::MaybeUninit::<[u8; 16]>::uninit();
+        let bytes = storage.as_mut_ptr() as *mut u8;
+        let zero = black_box(0u8);
+        for offset in 0..16 {
+            unsafe { bytes.add(offset).write(black_box(zero)) };
+        }
+        let descriptor = unsafe { storage.assume_init_mut() };
+        io.bar2_read_bytes(at, descriptor)?;
+        let word = |at: usize| {
+            u32::from_le_bytes([
+                descriptor[at],
+                descriptor[at + 1],
+                descriptor[at + 2],
+                descriptor[at + 3],
+            ])
+        };
+        let id = word(0);
+        let offset = word(4);
+        let size = word(8);
+        if index < 4 {
+            io.parts.notes.note(NOTE_STOCK_VF + 0xb0 + index as u32 * 3, id);
+            io.parts
+                .notes
+                .note(NOTE_STOCK_VF + 0xb1 + index as u32 * 3, offset);
+            io.parts
+                .notes
+                .note(NOTE_STOCK_VF + 0xb2 + index as u32 * 3, size);
+        }
+        if size == 0x410 {
+            members = members.wrapping_add(1);
+            io.parts.notes.note(NOTE_STOCK_VF + member_base + index as u32, offset);
+            io.parts.notes.note(NOTE_STOCK_VF + id_base + index as u32, id);
+        }
+    }
+    io.parts.notes.note(NOTE_STOCK_VF + count_note, members);
+    Ok(())
+}
+
 fn stock_vf_prepare(
     io: &mut PmuIo<'_, '_>,
     seed: &nv_rs_core::gpu::gv100_pmu_stock::Seed<'_>,
@@ -5604,6 +5658,9 @@ fn stock_vf_prepare(
     for group in stock::CLIENT_GROUPS.iter() {
         pmu_voltage_upload(io, group.surface, group.bytes)?;
     }
+    // Early SSMD snapshot: the PMU may not have published the table this
+    // early (W15 read zero members); `stock_vf_begin` takes the late one.
+    let _ = ssmd_log(io, 0x30, 0x50, 0x2f);
     Ok(())
 }
 
@@ -5809,6 +5866,9 @@ fn stock_vf_init_start(io: &mut PmuIo<'_, '_>, seed: &[u8]) -> Result<(), NvStat
     let seed = nv_rs_core::gpu::gv100_pmu_stock::Seed::parse(seed)
         .map_err(|_| NvStatus::INVALID_ARGUMENT)?;
     stock_vf_prepare(io, &seed)?;
+    if unsafe { nv_rs_v100_ssmd_probe() } {
+        return Ok(());
+    }
     stock_vf_start(io)
 }
 
@@ -5950,6 +6010,27 @@ fn stock_vf_begin(
         io.parts.notes.note(NOTE_STOCK_VF + 0xee, initial_uv);
     }
     let extra_uv = unsafe { nv_rs_v100_p0_rail_extra_uv() };
+    if unsafe { nv_rs_v100_ssmd_probe() } {
+        // W16 probe: the PMU table is published by the time the post-FECS
+        // pass runs. Log it and return the boot point so no limits/class-5
+        // command is sent and the unload stays clean.
+        let _ = ssmd_log(io, 0x90, 0x100, 0x8f);
+        let boot = nv_rs_core::gpu::gv100_pmu_stock::Change {
+            voltage_uv: initial_uv,
+            floor_uv: initial_uv,
+            clocks_khz: [target_khz; 4],
+        };
+        return Ok(StockVf {
+            initial_uv,
+            target_khz,
+            change: boot,
+            applied_khz: target_khz,
+            applied_extra_uv: extra_uv,
+            settle: nv_rs_core::gpu::gv100_pmu_stock::Settle::new(),
+            ticks: 0,
+            vfe_started: false,
+        });
+    }
     let change = match stock_vf_plan(io, target_khz, extra_uv) {
         Ok(change) => change,
         Err(status) if status == NvStatus::INVALID_ARGUMENT => {

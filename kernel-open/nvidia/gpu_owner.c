@@ -360,6 +360,10 @@ static bool v100_vfe_invalidate = false;
 module_param(v100_vfe_invalidate, bool, 0644);
 MODULE_PARM_DESC(v100_vfe_invalidate, "Post PERF function 0x0b (VFE_INVALIDATE) before the runtime VFE enable (default: 0). The OEM builder _nv015015rm posts a 0x10-byte unit-0x13/function-0x0b request; nvgpu's GV100 VFE load uses NV_PMU_RPC_ID_PERF_VFE_INVALIDATE (0x0b)");
 bool nv_rs_v100_vfe_invalidate(void) { return v100_vfe_invalidate; }
+static bool v100_ssmd_probe = false;
+module_param(v100_ssmd_probe, bool, 0444);
+MODULE_PARM_DESC(v100_ssmd_probe, "Diagnostic: after the seed upload, read the 32 super-surface member descriptors at offset 0 and log every 0x410-byte member, then stop before START (default: 0). Used to place the unit-0x0c client group at our SSMD-assigned offset instead of the stock literal 0x43a60");
+bool nv_rs_v100_ssmd_probe(void) { return v100_ssmd_probe; }
 static unsigned int v100_p0_gpc_max_ndiv = 204;
 module_param(v100_p0_gpc_max_ndiv, uint, 0644);
 MODULE_PARM_DESC(v100_p0_gpc_max_ndiv, "Upper bound for v100_p0_gpc_ndiv on cards with a PMU seed (7.5 MHz per step; 204=1530 MHz, the original's P0; up to 233=1747.5 MHz, the top of the PMU's own V/F curve). The rail follows the curve and never exceeds the PMU's reliability ceiling; power and temperature are the operator's to watch");
