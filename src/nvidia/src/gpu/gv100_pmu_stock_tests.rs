@@ -496,24 +496,50 @@ fn the_rail_may_sit_a_few_steps_either_side_of_the_request() {
 fn interleaved_first_open_requests_are_well_formed() {
     // The six INIT-client commands the origin sends between the Pmgr groups
     // and the Volt groups, captured through VFIO on GPU1 on 2026-12-05.
+    // request + scratch must reproduce the origin's element heap size.
     assert_eq!(INTERLEAVED.len(), 6);
     let mut high = 0;
     for raw in INTERLEAVED.iter() {
-        assert!(raw.bytes.len() >= 0x10);
-        assert_eq!(raw.bytes[4], STATUS_PRESET);
-        assert!(raw.bytes[1] < 0x22);
+        assert!(raw.request.len() >= 0x10);
+        assert_eq!(raw.request[4], STATUS_PRESET);
+        assert!(raw.request[1] < 0x22);
         if raw.high {
             high += 1;
         }
     }
     assert_eq!(high, 1, "only the I2C function 0x20 goes to the HPQ");
-    assert_eq!(INTERLEAVED[0].bytes.len(), 0x34);
-    assert_eq!(INTERLEAVED[1].bytes.len(), 0x1c);
-    assert_eq!(INTERLEAVED[2].bytes.len(), 0x1c);
-    assert_eq!(INTERLEAVED[3].bytes.len(), 0x40);
-    assert_eq!(INTERLEAVED[4].bytes.len(), 0xc0);
-    assert_eq!(INTERLEAVED[4].bytes[0] & 3, 2, "Perf-range flag form");
-    assert_eq!(INTERLEAVED[5].bytes.len(), 0xd4);
+    let heap = |raw: &RawRequest| (raw.request.len() + raw.scratch.len() + 0x17) & !3;
+    assert_eq!(
+        (INTERLEAVED[0].request.len(), INTERLEAVED[0].scratch.len()),
+        (0x14, 0x20)
+    );
+    assert_eq!(heap(&INTERLEAVED[0]), 0x48);
+    assert_eq!(
+        (INTERLEAVED[1].request.len(), INTERLEAVED[1].scratch.len()),
+        (0x1c, 0)
+    );
+    assert_eq!(heap(&INTERLEAVED[1]), 0x30);
+    assert_eq!(
+        (INTERLEAVED[2].request.len(), INTERLEAVED[2].scratch.len()),
+        (0x1c, 0)
+    );
+    assert_eq!(heap(&INTERLEAVED[2]), 0x30);
+    assert_eq!(
+        (INTERLEAVED[3].request.len(), INTERLEAVED[3].scratch.len()),
+        (0x40, 0)
+    );
+    assert_eq!(heap(&INTERLEAVED[3]), 0x54);
+    assert_eq!(
+        (INTERLEAVED[4].request.len(), INTERLEAVED[4].scratch.len()),
+        (0x10, 0xb0)
+    );
+    assert_eq!(heap(&INTERLEAVED[4]), 0xd4);
+    assert_eq!(INTERLEAVED[4].request[0] & 3, 2, "Perf-range flag form");
+    assert_eq!(
+        (INTERLEAVED[5].request.len(), INTERLEAVED[5].scratch.len()),
+        (0xd4, 0)
+    );
+    assert_eq!(heap(&INTERLEAVED[5]), 0xe8);
 
     assert_eq!(PERF_CLASS19.len(), 0x44);
     assert_eq!(PERF_CLASS19[1], UNIT_PERF);

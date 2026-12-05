@@ -5581,19 +5581,32 @@ fn stock_vf_prepare(
 fn stock_vf_raw_command(
     io: &mut PmuIo<'_, '_>,
     high: bool,
-    len: usize,
+    request_len: usize,
+    scratch_len: usize,
     stage: u32,
 ) -> Result<(), NvStatus> {
     let rpc = field!(io, power_req_buf);
-    let Some(request) = rpc.get_mut(..len) else {
+    let Some(all) = rpc.get_mut(..request_len + scratch_len) else {
         return Err(NvStatus::INVALID_ARGUMENT);
+    };
+    let (request, rest) = all.split_at_mut(request_len);
+    let scratch = if scratch_len == 0 {
+        None
+    } else {
+        Some(&rest[..scratch_len])
     };
     let queue = if high {
         pmu_fbq::Queue::High
     } else {
         pmu_fbq::Queue::Low
     };
-    let res = field!(io, transport).execute_stock_raw(io, queue, request);
+    let res = field!(io, transport).execute_stock_raw_scratch(
+        io,
+        queue,
+        request,
+        scratch,
+        scratch_len,
+    );
     io.parts.notes.note(
         0x564f_0100 + stage,
         match res {
@@ -5617,17 +5630,43 @@ fn stock_vf_raw_command(
 fn stock_vf_interleaved(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
     use nv_rs_core::gpu::gv100_pmu_stock as stock;
     for (index, raw) in stock::INTERLEAVED.iter().enumerate() {
-        let len = raw.bytes.len();
+        // The I2C/InfoROM boardobj SETs carry a super-surface offset that the
+        // stock PMU RTOS assigned in the stock driver's layout. That offset
+        // does not resolve in our independently allocated super surface;
+        // W10 halted at the first one (unit 0x0c, PMU PC 0x530). Skip the
+        // client groups until their allocation is replicated. The Perf-range
+        // (0x11) command is not a boardobj SET. Unit 0x18 function 4 is also
+        // skipped: its builder `_nv030065rm` sends a 32-entry 3-byte table
+        // whose indices 0x0b/0x0c/0x0e/0x15 are I2C device indices, so it
+        // depends on the same omitted table (PMGR power enforcement off).
+        if matches!(raw.request[1], 0x0c | 0x04 | 0x06 | 0x18) {
+            io.parts
+                .notes
+                .note(0x564f_0350 + index as u32, u32::from(raw.request[1]));
+            continue;
+        }
+        let total = raw.request.len() + raw.scratch.len();
         let rpc = field!(io, power_req_buf);
-        let Some(request) = rpc.get_mut(..len) else {
+        let Some(request) = rpc.get_mut(..total) else {
             return Err(NvStatus::INVALID_ARGUMENT);
         };
         let mut i = 0usize;
-        while i < len {
-            request[i] = black_box(raw.bytes[i]);
+        while i < raw.request.len() {
+            request[i] = black_box(raw.request[i]);
             i += 1;
         }
-        stock_vf_raw_command(io, raw.high, len, 0x300 + index as u32)?;
+        let mut j = 0usize;
+        while j < raw.scratch.len() {
+            request[raw.request.len() + j] = black_box(raw.scratch[j]);
+            j += 1;
+        }
+        stock_vf_raw_command(
+            io,
+            raw.high,
+            raw.request.len(),
+            raw.scratch.len(),
+            0x300 + index as u32,
+        )?;
     }
     Ok(())
 }
@@ -5647,7 +5686,7 @@ fn stock_vf_perf_class19(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
         request[i] = black_box(stock::PERF_CLASS19[i]);
         i += 1;
     }
-    stock_vf_raw_command(io, false, len, 0x340)
+    stock_vf_raw_command(io, false, len, 0, 0x340)
 }
 
 /// The original's start sequence up to the PERF load.

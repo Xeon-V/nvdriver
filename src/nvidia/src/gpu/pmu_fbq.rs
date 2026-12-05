@@ -706,7 +706,21 @@ impl Transport {
         queue: Queue,
         request: &mut [u8],
     ) -> Result<NvStatus, NvStatus> {
-        self.execute_with_scratch_data_mode(io, queue, request, None, 0, true)
+        self.execute_stock_raw_scratch(io, queue, request, None, 0)
+    }
+
+    /// The same with the origin's request/scratch split. The first-open
+    /// client commands carry a scratch buffer after the request; sending the
+    /// scratch as request bytes makes the PMU read a malformed command.
+    pub fn execute_stock_raw_scratch<S: Io>(
+        &mut self,
+        io: &mut S,
+        queue: Queue,
+        request: &mut [u8],
+        scratch: Option<&[u8]>,
+        scratch_bytes: usize,
+    ) -> Result<NvStatus, NvStatus> {
+        self.execute_with_scratch_data_mode(io, queue, request, scratch, scratch_bytes, true)
     }
 
     fn execute_with_scratch_data_mode<S: Io>(
