@@ -5574,12 +5574,12 @@ fn stock_vf_target_khz(pci: *mut c_void) -> u32 {
 /// regions go in, so the PMU reads exactly what the original left there.
 #[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
-/// Log the PMU's super-surface member descriptors (SSMD table) at offset 0.
+/// Log the PMU super-surface member descriptors (SSMD table).
 ///
-/// The table is 32 members x 16 bytes (`id`, `offset`, `size`, `rsvd`). The
-/// first four raw members and every 0x410-byte member are logged so the
-/// unit-0x0c client group can be placed at our assigned offset rather than
-/// the stock literal 0x43a60.
+/// The Turing layout puts the 32 descriptors at offset 0; on this Volta
+/// control surface offset 0 held the fbq fields, so scan the first 256
+/// 16-byte slots and log every 0x410-byte member plus its byte offset. The
+/// first four raw slots are logged as well.
 fn ssmd_log(
     io: &mut PmuIo<'_, '_>,
     member_base: u32,
@@ -5587,7 +5587,7 @@ fn ssmd_log(
     count_note: u32,
 ) -> Result<(), NvStatus> {
     let mut members = 0u32;
-    for index in 0..32usize {
+    for index in 0..256usize {
         let at = io.surface_at(index as u32 * 16, 16)?;
         let mut storage = core::mem::MaybeUninit::<[u8; 16]>::uninit();
         let bytes = storage.as_mut_ptr() as *mut u8;
@@ -5618,9 +5618,16 @@ fn ssmd_log(
                 .note(NOTE_STOCK_VF + 0xb2 + index as u32 * 3, size);
         }
         if size == 0x410 {
+            if members < 8 {
+                io.parts
+                    .notes
+                    .note(NOTE_STOCK_VF + member_base + members, offset);
+                io.parts.notes.note(NOTE_STOCK_VF + id_base + members, id);
+                io.parts
+                    .notes
+                    .note(NOTE_STOCK_VF + 0xc0 + members, index as u32 * 16);
+            }
             members = members.wrapping_add(1);
-            io.parts.notes.note(NOTE_STOCK_VF + member_base + index as u32, offset);
-            io.parts.notes.note(NOTE_STOCK_VF + id_base + index as u32, id);
         }
     }
     io.parts.notes.note(NOTE_STOCK_VF + count_note, members);
