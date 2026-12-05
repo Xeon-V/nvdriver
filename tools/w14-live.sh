@@ -4,11 +4,11 @@
 # W14 replays the full origin INIT client block (captured through VFIO on
 # this card). The unit-0x0c group (0x410 bytes at super-surface 0x43a60)
 # and the InfoROM block at 0x3ba60 are embedded in the module and uploaded
-# raw; the seed is the 22-group seed 81960481. The class-0x19 Perf Load is
-# sent before PERF 2 because the VFE node waits on the load's bit 29; W13
-# sent it after and PERF 2 answered NV_ERR_NOT_SUPPORTED. The runtime tick
-# sends VFE_INVALIDATE and replays the full stock start sequence; the
-# class-5 curve then becomes valid and stock_vf_change sends the five-command
+# raw; the seed is the 22-group seed 81960481. The stock order is PERF 2
+# then the class-0x19 load (trace posts 37/38), and W13's failure was the
+# missing unit-0x0c group, not the order. The runtime tick sends
+# VFE_INVALIDATE and replays the full stock start sequence; the class-5
+# curve then becomes valid and stock_vf_change sends the five-command
 # change. v100_vf_ndiv is the test-only 0644 ladder knob; the tick follows
 # it at once, so this window does not need a reload (and therefore a cold
 # boot) between steps.
