@@ -5635,11 +5635,12 @@ fn stock_vf_interleaved(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
         // does not resolve in our independently allocated super surface;
         // W10 halted at the first one (unit 0x0c, PMU PC 0x530). Skip the
         // client groups until their allocation is replicated. The Perf-range
-        // (0x11) command is not a boardobj SET. Unit 0x18 function 4 is also
-        // skipped: its builder `_nv030065rm` sends a 32-entry 3-byte table
-        // whose indices 0x0b/0x0c/0x0e/0x15 are I2C device indices, so it
-        // depends on the same omitted table (PMGR power enforcement off).
-        if matches!(raw.request[1], 0x0c | 0x04 | 0x06 | 0x18) {
+        // (0x11) and Pmgr function 4 (0x18) commands are not boardobj SETs.
+        // W11 showed the Perf range alone is not enough (PERF 2 halted the
+        // PMU at PC 0x7dd4); W12 adds the Pmgr table without the client SETs.
+        // If post 15's I2C indices need the omitted table, it will fail there
+        // and that is the Path A trigger.
+        if matches!(raw.request[1], 0x0c | 0x04 | 0x06) {
             io.parts
                 .notes
                 .note(0x564f_0350 + index as u32, u32::from(raw.request[1]));
