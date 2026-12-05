@@ -84,6 +84,9 @@ fn start_sequence_has_every_group_once_in_order() {
             Step::Function(..) => None,
         })
         .collect();
+    // During START every V/F group is posted once, in order. The unit-0x0c
+    // client group is not a GROUPS entry; its raw blob is uploaded by
+    // stock_vf_prepare and its SET comes from the interleaved block.
     assert_eq!(groups, (0..GROUPS.len()).collect::<Vec<_>>());
     // Heap sizes as captured: (request + 0x17) & !3.
     let heaps: Vec<u32> = GROUPS
@@ -100,6 +103,20 @@ fn start_sequence_has_every_group_once_in_order() {
     for pair in GROUPS.windows(2) {
         assert_ne!(pair[0].surface, pair[1].surface);
     }
+}
+
+#[test]
+fn client_groups_are_the_stock_surfaces() {
+    assert_eq!(CLIENT_GROUPS.len(), 2);
+    assert_eq!(CLIENT_GROUPS[0].surface, 0x43a60);
+    assert_eq!(CLIENT_GROUPS[1].surface, 0x3ba60);
+    for group in CLIENT_GROUPS.iter() {
+        assert_eq!(group.bytes.len(), 0x410);
+    }
+    // The unit-0x0c boardobj block and the InfoROM block, byte-for-byte
+    // from the stock trace.
+    assert_eq!(&CLIENT_GROUPS[0].bytes[..4], &[0x35, 0x10, 0x02, 0x35]);
+    assert_eq!(&CLIENT_GROUPS[1].bytes[..4], &[0x30, 0xf4, 0xbd, 0xe4]);
 }
 
 #[test]

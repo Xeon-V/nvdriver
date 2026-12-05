@@ -5571,6 +5571,13 @@ fn stock_vf_prepare(
         let (offset, bytes) = seed.region(index).ok_or(bad)?;
         pmu_voltage_upload(io, offset, bytes)?;
     }
+    // The unit-0x0c client group and its InfoROM block are raw boardobj
+    // data, not V/F seed regions: `_nv059935rm` writes 0x410 bytes at the
+    // literal surface 0x43a60, and the dense block at 0x3ba60 is the
+    // InfoROM data inside the THERM window. Upload after the window clears.
+    for group in stock::CLIENT_GROUPS.iter() {
+        pmu_voltage_upload(io, group.surface, group.bytes)?;
+    }
     Ok(())
 }
 
@@ -5688,17 +5695,19 @@ fn stock_vf_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
             stock_vf_interleaved(io)?;
             interleaved = true;
         }
-        // PERF function 2 is the VFE enable. The W10 capture shows the
-        // origin succeeds at INIT (status 0) once the interleaved client
-        // commands ran; with v100_pmu_vfe_enable=0 this window keeps the old
-        // skip so a no-op run can still read the limits.
-        if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..))
-            && !unsafe { nv_rs_v100_pmu_vfe_enable() }
-        {
-            io.parts.notes.note(NOTE_STOCK_VF + 0xe6, 0x200 + index as u32);
-            // The origin follows PERF 2 with the class-0x19 Perf load.
+        // PERF function 2 is the VFE enable. The class-0x19 Perf Load post
+        // signals dependency bit 29, which the VFE node waits on, so it must
+        // precede the enable: W13 sent it after and PERF 2 answered 0x56.
+        // The W10 capture shows the origin succeeds at INIT (status 0) once
+        // the interleaved client commands ran; with v100_pmu_vfe_enable=0
+        // this window keeps the old skip so a no-op run can still read the
+        // limits.
+        if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..)) {
             stock_vf_perf_class19(io)?;
-            continue;
+            if !unsafe { nv_rs_v100_pmu_vfe_enable() } {
+                io.parts.notes.note(NOTE_STOCK_VF + 0xe6, 0x200 + index as u32);
+                continue;
+            }
         }
         let len = stock::step_request(step, field!(io, power_req_buf))
             .ok_or(NvStatus::INVALID_ARGUMENT)?;
@@ -5722,8 +5731,7 @@ fn stock_vf_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
             Err(status) => return Err(status),
         }
         if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..)) {
-            // The origin sends the class-0x19 Perf load after PERF 2.
-            stock_vf_perf_class19(io)?;
+            // The class-0x19 Perf Load was sent before the enable above.
         }
     }
     Ok(())
@@ -5760,6 +5768,11 @@ fn stock_vf_runtime_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
         stock_vf_command(io, len, 0x3f0)?;
     }
     for (index, &step) in stock::START.iter().enumerate().take(stock::START.len() - 2) {
+        // The VFE enable waits on the Perf Load's bit 29, so post the
+        // class-0x19 load first (the runtime path omitted it entirely).
+        if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..)) {
+            stock_vf_perf_class19(io)?;
+        }
         let len = stock::step_request_runtime(step, field!(io, power_req_buf))
             .ok_or(NvStatus::INVALID_ARGUMENT)?;
         stock_vf_command(io, len, 0x300 + index as u32)?;

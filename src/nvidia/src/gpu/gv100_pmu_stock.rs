@@ -99,6 +99,28 @@ pub const GROUPS: [Group; 22] = [
     group(UNIT_CLK, 0x06, 0x07_cfa0, 0x1c20, 0xf4),
 ];
 
+/// Raw client groups the origin writes at a literal super-surface offset
+/// before the unit-0x0c SET. They are not V/F seed groups: the V/F parser
+/// expects `[type, 0xff/rev, class, 0]`, while these are boardobj data.
+pub struct ClientGroup {
+    pub surface: u32,
+    pub bytes: &'static [u8],
+}
+
+pub const CLIENT_GROUPS: [ClientGroup; 2] = [
+    // `_nv059935rm`: unit 0x0c, class 0, 0x410 bytes, surface 0x43a60
+    // (`_nv017931rm` stores the stack arg 0x43a60 at cmd+4).
+    ClientGroup {
+        surface: 0x43a60,
+        bytes: include_bytes!("client-43a60.bin"),
+    },
+    // InfoROM data at surface 0x3ba60, inside the THERM class-0x23 window.
+    ClientGroup {
+        surface: 0x3ba60,
+        bytes: include_bytes!("client-3ba60.bin"),
+    },
+];
+
 /// CLK class 5 status (the evaluated V/F curve): header the PMU reads before
 /// it writes the entries, entry stride and count.
 pub const VF_STATUS: u32 = 0x0b_8c50;
