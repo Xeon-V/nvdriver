@@ -5587,6 +5587,29 @@ fn ssmd_log(
     count_note: u32,
 ) -> Result<(), NvStatus> {
     let mut members = 0u32;
+    // Header at 0x214: data-buffer address (lo/hi), member mask, DMEM max.
+    if let Ok(at) = io.surface_at(0x214, 16) {
+        let mut hdr = core::mem::MaybeUninit::<[u8; 16]>::uninit();
+        let bytes = hdr.as_mut_ptr() as *mut u8;
+        let zero = black_box(0u8);
+        for offset in 0..16 {
+            unsafe { bytes.add(offset).write(black_box(zero)) };
+        }
+        let hdr = unsafe { hdr.assume_init_mut() };
+        if io.bar2_read_bytes(at, hdr).is_ok() {
+            for word in 0..4 {
+                let value = u32::from_le_bytes([
+                    hdr[word * 4],
+                    hdr[word * 4 + 1],
+                    hdr[word * 4 + 2],
+                    hdr[word * 4 + 3],
+                ]);
+                io.parts
+                    .notes
+                    .note(NOTE_STOCK_VF + 0xd0 + word as u32, value);
+            }
+        }
+    }
     for index in 0..256usize {
         let at = io.surface_at(index as u32 * 16, 16)?;
         let mut storage = core::mem::MaybeUninit::<[u8; 16]>::uninit();
@@ -5617,7 +5640,18 @@ fn ssmd_log(
                 .notes
                 .note(NOTE_STOCK_VF + 0xb2 + index as u32 * 3, size);
         }
-        if size == 0x410 {
+        if index < 32 {
+            io.parts
+                .notes
+                .note(NOTE_STOCK_VF + 0x200 + index as u32 * 3, id);
+            io.parts
+                .notes
+                .note(NOTE_STOCK_VF + 0x201 + index as u32 * 3, offset);
+            io.parts
+                .notes
+                .note(NOTE_STOCK_VF + 0x202 + index as u32 * 3, size);
+        }
+        if size == 0x410 || offset == 0x43a60 {
             if members < 8 {
                 io.parts
                     .notes
