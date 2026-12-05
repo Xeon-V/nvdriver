@@ -5630,22 +5630,6 @@ fn stock_vf_raw_command(
 fn stock_vf_interleaved(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
     use nv_rs_core::gpu::gv100_pmu_stock as stock;
     for (index, raw) in stock::INTERLEAVED.iter().enumerate() {
-        // The I2C/InfoROM boardobj SETs carry a super-surface offset that the
-        // stock PMU RTOS assigned in the stock driver's layout. That offset
-        // does not resolve in our independently allocated super surface;
-        // W10 halted at the first one (unit 0x0c, PMU PC 0x530). Skip the
-        // client groups until their allocation is replicated. The Perf-range
-        // (0x11) and Pmgr function 4 (0x18) commands are not boardobj SETs.
-        // W11 showed the Perf range alone is not enough (PERF 2 halted the
-        // PMU at PC 0x7dd4); W12 adds the Pmgr table without the client SETs.
-        // If post 15's I2C indices need the omitted table, it will fail there
-        // and that is the Path A trigger.
-        if matches!(raw.request[1], 0x0c | 0x04 | 0x06) {
-            io.parts
-                .notes
-                .note(0x564f_0350 + index as u32, u32::from(raw.request[1]));
-            continue;
-        }
         let total = raw.request.len() + raw.scratch.len();
         let rpc = field!(io, power_req_buf);
         let Some(request) = rpc.get_mut(..total) else {
