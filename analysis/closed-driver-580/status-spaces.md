@@ -48,6 +48,17 @@ power-device tampered). Do not mix them.
   exact trace context before it can be classified; do not call it
   `FLCN_ERR_MEMERR_ERROR_VIOLATION` from the FLCN table.
 
+## `0x1f` in `stock_vf_begin`
+
+`stock_vf_begin` calls `runtime_pmu_volt_query_logic_rail_raw` first and
+it succeeds (`e7 000af79e` = 718,750 uV; `e8`/`ec` recorded). The `0x1f`
+is `stock_vf_plan`'s own `bad = NvStatus::INVALID_ARGUMENT` when
+`parse_limits` or `select.finish` fails on the **empty class-5 curve**.
+`stock_vf_begin` catches it, notes `ef=1`, and returns the boot fallback
+(Ok, `vfe_started: false`). It is not a GET_VOLTAGE argument error: the
+rail GET returned microvolts. Do not change the `volt_domain` or the RPC
+length on this evidence; the curve is the oracle.
+
 ## E32 header
 
 The W8 capture `01 ff 12 00 01 00 00 00 01 00 00 00 00 00 00 00` is:

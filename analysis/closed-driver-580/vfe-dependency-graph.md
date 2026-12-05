@@ -91,6 +91,15 @@ Do not send direct VOLT get/set or bare group posts: a trap wedges the PMU
 and can leave the ACR/WPR state (`dead0007`). Use the client vtable `+0x68`
 unload handlers if probing teardown.
 
+## Wire order vs RM node order (2026-12-05)
+
+The stock first-open trace sends PERF 2 (unit 0x13 fn 02, post 37) **before**
+the class-0x19 load (post 38, heap 0x58, len 68), then fn 0d (39) and
+fn 0e (40), all status 0. The bit-29 graph above is the host-side RM
+order, not the wire order; do not reorder the wire commands. The
+W10-W13 failure was the missing unit-0x0c group at surface 0x43a60 (the
+raw blob in W14b, commit `d7d76bef`), not the order.
+
 ## Evidence
 
 - `init-client-loop.md` (two-phase queue, `_nv053004rm` bitmap, client walk,
