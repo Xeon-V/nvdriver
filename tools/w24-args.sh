@@ -49,6 +49,10 @@ if [ "$used" -ge 1000 ]; then
 fi
 sudo -n dmesg -C >/dev/null 2>&1
 mark "dmesg ring cleared"
+# netdata's `nvidia-smi -q -x -l 5` holds /dev/nvidia1 open and blocks the
+# stock unbind (W24 hung at "non-zero usage count"). Never lmchat.
+systemctl stop netdata.service nvidia-persistenced.service 2>/dev/null
+mark "monitor services stopped"
 
 cp analysis/closed-driver-580/seed-w14.bin /lib/firmware/nvidia-rs/pmu-seed/0000-03-00.0.bin
 mark "seed installed: $(sha256sum /lib/firmware/nvidia-rs/pmu-seed/0000-03-00.0.bin | cut -d' ' -f1)"

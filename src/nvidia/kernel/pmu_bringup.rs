@@ -1333,9 +1333,19 @@ impl pmu_ls_start::Io for PmuIo<'_, '_> {
         // VA, member mask 0, DMEM max 0xc0) before the PMU starts. W19
         // found it zero; without it the PMU does not publish the 33-member
         // SSMD table and the unit-0x0c SET is refused 0x56.
+        //
+        // W25: the address field is a *mapped* address, not the physical
+        // one. The stock trace shows the two disagree: +0x10600 holds the
+        // physical 0x7fdb98000 (lines 776951/776952), while the header at
+        // 0x214 holds 0x10602/0x103 (lines 862892/862893) — the buffer's
+        // Falcon VA (`super_surface.c` stores `super_surface_buf.gpu_va`).
+        // W20 wrote the physical address here; the PMU then looked for its
+        // data buffer at an unmapped VA. Use the VA `address_space_map`
+        // returned for this surface (0x4000000 on the traced layout).
+        let va = field!(self, surface_va).ok_or(pmu_ls_start::INVALID_STATE)?;
         let at = offset + 0x214;
-        self.bar2_store(at, address as u32)?;
-        self.bar2_store(at + 4, (address >> 32) as u32)?;
+        self.bar2_store(at, va as u32)?;
+        self.bar2_store(at + 4, (va >> 32) as u32)?;
         self.bar2_store(at + 8, 0)?;
         self.bar2_store(at + 12, 0xc0)?;
         Ok(true)
