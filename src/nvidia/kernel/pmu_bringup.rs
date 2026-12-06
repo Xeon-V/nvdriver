@@ -2360,9 +2360,12 @@ fn init_locked(registers: &mut LockedGpuRegisters, parts: &mut Parts<'_>) -> boo
             {
                 let captured_ref = captured.as_ref();
                 let surface_bytes = u32::try_from(io.parts.fixed.surface_bytes).unwrap_or(u32::MAX);
-                let state = match vbios_tables::volt_table_slice(captured_ref.bytes()) {
-                    Some(p20) => pmu_objvolt::evaluate(p20, surface_bytes),
-                    None => pmu_objvolt::evaluate(&[], surface_bytes),
+                let state = match captured_ref {
+                    Ok(vb) => match vbios_tables::volt_table_slice(vb.bytes()) {
+                        Some(p20) => pmu_objvolt::evaluate(p20, surface_bytes),
+                        None => pmu_objvolt::evaluate(&[], surface_bytes),
+                    },
+                    Err(_) => pmu_objvolt::evaluate(&[], surface_bytes),
                 };
                 *field!(io, objvolt_state) = Some(state);
             }
