@@ -5647,6 +5647,29 @@ fn ssmd_log(
             }
         }
     }
+    // The PMU LS argument block at the end of DMEM: surface address and
+    // params. Compare with the stock init before another SET.
+    let hwcfg = io.reg_read(pmu_ls_start::HWCFG).unwrap_or(0);
+    let bytes = pmu_ls_start::dmem_bytes(hwcfg);
+    let offset = bytes.wrapping_sub(0x30);
+    let boundary = io.reg_read(pmu_ls_start::DMEM_BOUNDARY).unwrap_or(0) << 8;
+    let mode = if offset.wrapping_add(0x30) > boundary {
+        1u32 << 28
+    } else {
+        0
+    };
+    for word in 0..12u32 {
+        let address = offset.wrapping_add(word * 4);
+        if io
+            .reg_write(pmu_ls_start::DMEMC, (address & 0xffff) | mode)
+            .is_ok()
+        {
+            let value = io.reg_read(pmu_ls_start::DMEMD).unwrap_or(0);
+            io.parts
+                .notes
+                .note(NOTE_STOCK_VF + 0x120 + word, value);
+        }
+    }
     for index in 0..256usize {
         let at = io.surface_at(index as u32 * 16, 16)?;
         let mut storage = core::mem::MaybeUninit::<[u8; 16]>::uninit();
