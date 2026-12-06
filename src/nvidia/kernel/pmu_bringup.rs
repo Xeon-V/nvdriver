@@ -1689,10 +1689,18 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
         // diagnostic notes (0x67/0x68) and the halt-clear pair (0x69/0x6a).
         let _ = self.registers.write32(0x0010_a200, 0x0000_1508);
         let pc15 = self.registers.read32(0x0010_a20c).unwrap_or(0);
+        let cpuctl = self.registers.read32(0x0010_a100).unwrap_or(0);
+        let irqstat = self
+            .registers
+            .read32(pmu_irq_service::IRQSTAT)
+            .unwrap_or(0);
         self.parts.notes.note(NOTE_DUMP, 0x200);
         self.parts.notes.note(NOTE_DUMP + 1, exci);
         self.parts.notes.note(NOTE_DUMP + 2, dbg);
         self.parts.notes.note(NOTE_DUMP + 3, pc);
+        // 0x67/0x68: CPUCTL/IRQSTAT diagnostic slots (issue #353).
+        self.parts.notes.note(NOTE_DUMP + 4, cpuctl);
+        self.parts.notes.note(NOTE_DUMP + 5, irqstat);
         self.parts.notes.note(NOTE_DUMP + 8, pc15);
         // `_nv052476rm` ends with `_nv053912rm(0x10a100, 0, 2, 0)`. The
         // exact width/sequence is not proven, so the clear is opt-in: the
@@ -2946,18 +2954,24 @@ impl gr_bringup::WhileLoaded for Start<'_, '_> {
                 // _nv016598rm: the client groups are posted after the PMU
                 // is initialized. A failure keeps the VOLT ramp closed.
                 #[cfg(not(nv_rs_edu_guest))]
-                if !seed_engaged && unsafe { nv_rs_volt_probe() } {
-                    // Decisive diagnostic: a read-only VOLT command with no
-                    // group surface. Success means the transport and unit
-                    // 0x0e are live and the group format is the problem; a
-                    // halt here means the OBJVOLT object is missing entirely.
+                let mut volt_probe_halted = false;
+                #[cfg(not(nv_rs_edu_guest))]
+                if !seed_engaged && unsafe { nv_rs_volt_probe() } && unsafe { nv_rs_volt_groups() } {
+                    // Diagnostic: a read-only VOLT command with no group
+                    // surface. Success means the transport and unit 0x0e are
+                    // live and the group format is the problem; a halt here
+                    // means the OBJVOLT object is missing entirely.
+                    // Gate on volt_groups: a lone probe on a board where
+                    // OBJVOLT is absent halts the PMU (observed on
+                    // V100-PCIE-32GB, Window 2026-12-03b) and blocks clean
+                    // ACR unload, poisoning stock rebind.
                     let transport = field!(io, transport);
-                    runtime_pmu_volt_probe(&mut io, transport);
+                    volt_probe_halted = runtime_pmu_volt_probe(&mut io, transport);
                 }
                 #[cfg(not(nv_rs_edu_guest))]
                 let mut init_groups_failed = false;
                 #[cfg(not(nv_rs_edu_guest))]
-                if !seed_engaged && unsafe { nv_rs_init_groups() } {
+                if !seed_engaged && !volt_probe_halted && unsafe { nv_rs_init_groups() } {
                     let transport = field!(io, transport);
                     init_groups_failed =
                         runtime_pmu_init_groups(&mut io, transport) != 0;
@@ -2969,6 +2983,7 @@ impl gr_bringup::WhileLoaded for Start<'_, '_> {
                 if !seed_engaged
                     && !volt_attempted
                     && !init_groups_failed
+                    && !volt_probe_halted
                     && unsafe { nv_rs_runtime_engines() }
                     && unsafe { nv_rs_volt_groups() }
                     && unsafe { nv_rs_volt_early() }
@@ -4896,9 +4911,11 @@ fn auto_volt_target_uv(io: &mut PmuIo<'_, '_>, override_uv: u32) -> u32 {
 /// Diagnostic-only: issue `VOLT_RAIL_GET_VOLTAGE` (`_nv060955rm`, unit
 /// `0x0e`, func 4) with no group surface. Logs the status at step `0x40`
 /// and the parsed microvolts at step `0x41` when the PMU replies.
+/// Returns `true` when the PMU halted (status bit 7 set / SERVICE_HALT),
+/// so the caller can skip further PMU work on a dead PMU.
 #[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
-fn runtime_pmu_volt_probe(io: &mut PmuIo<'_, '_>, transport: &mut pmu_fbq::Transport) {
+fn runtime_pmu_volt_probe(io: &mut PmuIo<'_, '_>, transport: &mut pmu_fbq::Transport) -> bool {
     let gpu_id = unsafe { nv_rs_pci_gpu_id(io.registers.pci_token()) };
     let mut rpc = pmu_volt::build_volt_rail_get_voltage_rpc(0);
     let status = match transport.execute(io, &mut rpc) {
@@ -4926,6 +4943,9 @@ fn runtime_pmu_volt_probe(io: &mut PmuIo<'_, '_>, transport: &mut pmu_fbq::Trans
             );
         }
     }
+    // 0x80|SERVICE_HALT (or any halted transport error) means the PMU is
+    // dead; continuing would post into a halted PMU and can block ACR unload.
+    status >= 0x80
 }
 
 #[cfg(not(nv_rs_edu_guest))]
