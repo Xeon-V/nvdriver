@@ -5623,6 +5623,30 @@ fn ssmd_log(
             }
         }
     }
+    // The OEM's own surface-address store at +0x10600 (two words) and the
+    // boot words at +0x10610; compare with the stock 0x10310602.
+    if let Ok(at) = io.surface_at(0x10600, 0x20) {
+        let mut storage = core::mem::MaybeUninit::<[u8; 0x20]>::uninit();
+        let bytes = storage.as_mut_ptr() as *mut u8;
+        let zero = black_box(0u8);
+        for offset in 0..0x20 {
+            unsafe { bytes.add(offset).write(black_box(zero)) };
+        }
+        let words = unsafe { storage.assume_init_mut() };
+        if io.bar2_read_bytes(at, words).is_ok() {
+            for word in 0..8 {
+                let value = u32::from_le_bytes([
+                    words[word * 4],
+                    words[word * 4 + 1],
+                    words[word * 4 + 2],
+                    words[word * 4 + 3],
+                ]);
+                io.parts
+                    .notes
+                    .note(NOTE_STOCK_VF + 0xd4 + word as u32, value);
+            }
+        }
+    }
     for index in 0..256usize {
         let at = io.surface_at(index as u32 * 16, 16)?;
         let mut storage = core::mem::MaybeUninit::<[u8; 16]>::uninit();
