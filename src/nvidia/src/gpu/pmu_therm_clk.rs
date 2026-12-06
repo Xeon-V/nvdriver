@@ -365,6 +365,36 @@ pub const fn class24_post_deps() -> u64 {
     cmd_bit(CMD_THERM_CLASS24_POST) | cmd_bit(CMD_THERM_CLASS25_COPY)
 }
 
+/// `_nv059214rm` optional bit 9: set when the client's `+0x7325` byte is
+/// nonzero (path A).
+pub const CMD_THERM_CLASS24_NOTIFY: u8 = 0x09;
+
+/// `_nv059214rm` alternate node mask (`{15}`) used when `pmu+0x80b != 0`
+/// (path B, callback `_nv016310rm`).
+pub const CMD_THERM_CLASS24_ALT: u8 = 0x0f;
+
+/// Class-0x24 path-A dependencies with the optional notify bit.
+pub const fn class24_post_deps_with_notify(notify: bool) -> u64 {
+    let deps = class24_post_deps();
+    if notify {
+        deps | cmd_bit(CMD_THERM_CLASS24_NOTIFY)
+    } else {
+        deps
+    }
+}
+
+/// Class-0x24 path-B dependencies: `{15}`.
+pub const fn class24_alt_deps() -> u64 {
+    cmd_bit(CMD_THERM_CLASS24_ALT)
+}
+
+/// `_nv016255rm`'s gate byte on the PMU object: the class-0x25 copy node
+/// posts THERM func 0x0b only when `pmu+0x976` is set.
+pub const THERM_COPY_GATE: u16 = 0x976;
+
+/// `_nv016252rm`'s suppress byte: no func-0x0b post when `pmu+0x9a2` is set.
+pub const THERM_COPY_SUPPRESS_GATE: u16 = 0x09a2;
+
 /// `_nv053004rm`'s fire test: every dependency bit has completed.
 pub const fn deps_satisfied(deps: u64, completed: u64) -> bool {
     deps & !completed == 0
@@ -480,6 +510,31 @@ mod tests {
         );
         assert_eq!(dependency_count(class25_primary_deps()), 2);
         assert_eq!(class24_post_deps(), (1 << 21) | (1 << 35));
+    }
+
+    #[test]
+    fn class24_variants_match_nv059214rm() {
+        assert_eq!(class24_post_deps_with_notify(false), (1 << 21) | (1 << 35));
+        assert_eq!(
+            class24_post_deps_with_notify(true),
+            (1 << 21) | (1 << 35) | (1 << 9)
+        );
+        assert_eq!(class24_alt_deps(), 1 << 15);
+        assert_eq!(dependency_count(class24_alt_deps()), 1);
+    }
+
+    #[test]
+    fn class25_copy_posts_therm_0b_with_the_flag_byte() {
+        // `_nv016255rm` -> `_nv016252rm(gpu, 1)`: unit 0x14, func 0x0b,
+        // length 0x14, payload[0x10] = flag; gated on pmu+0x976 and
+        // suppressed by pmu+0x9a2.
+        let mut rpc = [0u8; RPC_SIZE_THERM_BYTE];
+        init_therm_byte_rpc(&mut rpc, FUNC_THERM_0B, 1);
+        assert_eq!(rpc[1], UNIT_THERM);
+        assert_eq!(rpc[2], FUNC_THERM_0B);
+        assert_eq!(rpc[0x10], 1);
+        assert_eq!(THERM_COPY_GATE, 0x976);
+        assert_eq!(THERM_COPY_SUPPRESS_GATE, 0x09a2);
     }
 
     #[test]
