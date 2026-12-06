@@ -15,6 +15,7 @@ set -u
 export RTK_DISABLED=1
 BDF=0000:03:00.0
 NDIVS=${NDIVS:-"74"}
+SSMD_PROBE=${SSMD_PROBE:-1}
 STEP_WAIT=${STEP_WAIT:-8}
 QA=/home/master/.cache/driver-qa
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -65,7 +66,7 @@ mark "unbind stock rc=$?"
 sleep 2
 insmod kernel-open/nvidia_rs.ko \
   pci_target=$BDF \
-  v100_pmu_seed=1 v100_pmu_vfe_enable=1 v100_vfe_invalidate=1 v100_ssmd_probe=1 \
+  v100_pmu_seed=1 v100_pmu_vfe_enable=1 v100_vfe_invalidate=1 v100_ssmd_probe=$SSMD_PROBE \
   v100_vf_ndiv=74 v100_p0_gpc_ndiv=74 v100_p0_gpc_max_ndiv=204 \
   v100_p0_rail_extra_uv=0 v100_vf_period=1 v100_vf_settle=1 \
   volt_groups=0 volt_init=0 volt_set_late=0 volt_auto=0 \
