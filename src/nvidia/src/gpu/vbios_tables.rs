@@ -804,6 +804,20 @@ mod tests {
     }
 
     #[test]
+    fn volt_table_slice_returns_the_real_p20() {
+        let image = rom_image();
+        let p20 = volt_table_slice(&image).expect("P[20] table");
+        let tables = VbiosTables::parse(&[], &[], p20);
+        assert_eq!(tables.volt_device_count, 2);
+        assert!(tables.has_volt());
+    }
+
+    #[test]
+    fn volt_table_slice_absent_image_is_none() {
+        assert!(volt_table_slice(&[]).is_none());
+    }
+
+    #[test]
     fn from_rom_ignores_an_implausible_volt_table() {
         let mut image = rom_image();
         // A decoy tag 0x10 with a zero step must not beat the real table.
