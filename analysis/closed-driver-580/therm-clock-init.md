@@ -253,3 +253,17 @@ bitmap. The class-0x25 primary waits on `{3, 34}`; its callback
 `35`, which releases the class-0x25 copy-out. The class-0x24 node waits on
 `{21, 35}`. See `init-client-loop.md` for the helper identities and the exact
 completion rule.
+
+## 2026-12-06: client callback and group post path
+
+`therm-client-callback-20261206.md` decodes `_nv059142rm` and the two node
+callbacks. The group posts are descriptor-driven: `_nv017916rm` installs
+`_nv017944rm` (`+0x100`, primary) and `_nv017936rm` (`+0x108`, copy) on the
+group object; both call `_nv012207rm`, which flushes the surface, submits the
+0x14-byte request (`[0x10]` = class, `[0x11]` = copy flag) and flushes the
+copy-out when the flag is set. The trace's late class-5/class-0x23 posts are
+those copy instances; the class-0x25 copy node only posts THERM func 0x0b
+(gated off in the trace). `_nv059214rm`'s class-0x24 node has an optional
+bit 9 (`client+0x7325`) and an alternate `{15}` mask (`pmu+0x80b`);
+`_nv016309rm` posts THERM func 2 when `pmu+0x981` and stores the flag at
+`client+0x7326`.

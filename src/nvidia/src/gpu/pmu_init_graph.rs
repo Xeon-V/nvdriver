@@ -380,6 +380,47 @@ mod tests {
     }
 
     #[test]
+    fn class24_variants_fire_on_their_own_masks() {
+        // `_nv059214rm` path A: `{21, 35}` plus bit 9 when client+0x7325.
+        let path_a = [
+            Node {
+                deps: pmu_therm_clk::class25_primary_deps(),
+                action: Action::Mark(pmu_therm_clk::CMD_THERM_CLASS25_COPY),
+            },
+            Node {
+                deps: pmu_therm_clk::class25_copy_deps(false, 0),
+                action: Action::None,
+            },
+            Node {
+                deps: pmu_therm_clk::class24_post_deps_with_notify(true),
+                action: Action::None,
+            },
+        ];
+        let mut graph = InitGraph::new(path_a);
+        graph.complete(pmu_therm_clk::CMD_PERF_3);
+        graph.complete(pmu_therm_clk::CMD_THERM_CLASS25_PRIMARY);
+        graph.complete(pmu_therm_clk::CMD_THERM_CLASS24_POST);
+        assert_eq!(
+            graph.fired() & (1 << CLASS24_POST),
+            0,
+            "bit 9 still missing"
+        );
+        graph.complete(pmu_therm_clk::CMD_THERM_CLASS24_NOTIFY);
+        assert_ne!(graph.fired() & (1 << CLASS24_POST), 0);
+
+        // Path B is the alternate single-bit `{15}` node.
+        let path_b = [Node {
+            deps: pmu_therm_clk::class24_alt_deps(),
+            action: Action::None,
+        }];
+        let mut graph = InitGraph::new(path_b);
+        assert_eq!(
+            graph.complete(pmu_therm_clk::CMD_THERM_CLASS24_ALT),
+            Some(1)
+        );
+    }
+
+    #[test]
     fn out_of_range_commands_are_rejected() {
         let mut graph = InitGraph::new(STOCK_THERM_NODES);
         assert_eq!(graph.complete(MAX_COMMAND + 1), None);

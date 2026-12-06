@@ -132,3 +132,24 @@ So the primary fires when Perf-3 and CLK-34 complete; its callback calls
 releases the copy-out node. Command 35 is the CLK func-0x0a entry, not an
 arbitrary delay. `THERM_CLASSES` in `pmu_therm_clk.rs` pins the four class
 geometries and `class25_*_deps()` the masks.
+
+## 2026-12-06 decode: the class-0x25 callbacks
+
+Full disassembly and decompiles are in `therm-client-callback-20261206.md`.
+The masks above are confirmed, and the callbacks decode as:
+
+- `_nv059142rm` sets the primary mask bit 34 first, then bit 3. The copy mask
+  sets bit 35, then the optional bit 17 when `pmu+0x58b`, the `gpu+0x1ed8`
+  object and its `+0x218` byte are all set. The copy registration runs after a
+  `_nv005245rm` hook object's vtable `+0x18` returns 0.
+- `_nv016254rm` (flag 1) runs the gate chain on `pmu+0x938/0x94b/0x97b/0x99b`,
+  optionally calls `[client+0x160]`, then unconditionally `[client+0x2f8]`,
+  then `_nv053004rm(container, 0x23)` (marks 35). Flag 0 calls
+  `_nv053003rm(container, 0x23)`.
+- `_nv016255rm` posts unit 0x14 func 0x0b (payload = flag) via `_nv016252rm`
+  when `pmu+0x976` is set and `pmu+0x9a2` is clear; no func-0x0b post appears
+  in the 2026-12-05 trace, so the gate is closed on this card.
+- The class-0x25 group SET is the generic descriptor post `_nv017944rm` ->
+  `_nv012207rm(desc, container, 0)`, not a node callback; the copy-out post
+  uses `_nv017936rm` -> `_nv012207rm(..., 1)`. Request byte `[0x11]` is the
+  copy flag, which explains the late class-5/class-0x23 posts in the trace.
