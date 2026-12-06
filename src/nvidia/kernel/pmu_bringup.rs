@@ -5640,7 +5640,7 @@ fn ssmd_log(
                 .notes
                 .note(NOTE_STOCK_VF + 0xb2 + index as u32 * 3, size);
         }
-        if index < 32 {
+        if index < 0x21 {
             io.parts
                 .notes
                 .note(NOTE_STOCK_VF + 0x200 + index as u32 * 3, id);

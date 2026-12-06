@@ -55,6 +55,30 @@ match: the unit-0x0c member may carry a different `size` field, while its
 4. Do **not** run a first open tonight: every first open so far set
    `dead0007` on unload and the next recovery is the morning PSU cycle.
 
+## nvgpu member IDs (web/GitHub check, 2026-12-06)
+
+`include/nvgpu/pmu/super_surface.h` (OE4T `patches-rel-36`):
+
+```
+0x00 THERM_DEVICE     0x01 THERM_CHANNEL   0x03 VFE_VAR
+0x04 VFE_EQU          0x0B VOLT_DEVICE     0x0C VOLT_RAIL
+0x0D VOLT_POLICY      0x12 CLK_DOMAIN      0x13 CLK_PROG
+0x15 CLK_VIN          0x16 CLK_FLL         0x17 CLK_VF_POINT
+0x18 CLK_FREQ_CTRL    0x19 CLK_FREQ_DOMAIN 0x1E CHANGE_SEQ
+0x20 PSTATE           COUNT 0x21
+```
+
+The unit-0x0c group (`_nv059935rm`, surface `0x43a60`) is **VOLT_RAIL_GRP
+(0x0C)**; its SET descriptor id is `0x0C | 0x10000 = 0x1000C`. The table has
+**33** descriptors (0x21 × 16 = 0x210), then the fbq, then the header at
+`0x214` — W17 scanned only 32 slots and missed the 33rd at `0x200`. W19b
+(module `0da08b1d`) logs all 33 (`0x200..0x262`).
+
+Upstream check: #543 and #353 have no comments after 2026-12-05T10:22 /
+07:38; master 2026-12-06 adds VBIOS P0/boost PROM parsing (#631/#636) and
+unrelated UVM/DRM work; the GeekFreaks fork has no commit after
+2026-12-05T09:11. No new SSMD/unit-0x0c answer upstream.
+
 ## Status
 
 - GPU1/GPU0 stock, route active, `sm70-guard` PASS, ECC 0/0, no `dead0007`;
