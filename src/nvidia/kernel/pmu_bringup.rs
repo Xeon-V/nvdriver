@@ -1318,7 +1318,20 @@ impl pmu_ls_start::Io for PmuIo<'_, '_> {
         }
         let offset = field!(self, space).surface_cpu_map(self, plan)?;
         self.parts.notes.note(NOTE_SURFACE_BAR2, offset);
-        field!(self, space).surface_store_address(self)
+        let mapped = field!(self, space).surface_store_address(self)?;
+        if !mapped {
+            return Ok(false);
+        }
+        // The stock host writes the super-surface header (data buffer GPU
+        // VA, member mask 0, DMEM max 0xc0) before the PMU starts. W19
+        // found it zero; without it the PMU does not publish the 33-member
+        // SSMD table and the unit-0x0c SET is refused 0x56.
+        let at = offset + 0x214;
+        self.bar2_store(at, address as u32)?;
+        self.bar2_store(at + 4, (address >> 32) as u32)?;
+        self.bar2_store(at + 8, 0)?;
+        self.bar2_store(at + 12, 0xc0)?;
+        Ok(true)
     }
     fn clock_frequency_khz(&mut self) -> Result<Result<u32, NvStatus>, NvStatus> {
         let software = &self.parts.fixed.software;
