@@ -191,6 +191,7 @@ unsafe extern "C" {
     fn nv_rs_v100_vf_ndiv() -> u32;
     fn nv_rs_v100_vfe_invalidate() -> bool;
     fn nv_rs_v100_ssmd_probe() -> bool;
+    fn nv_rs_v100_init_tolerant() -> bool;
     fn nv_rs_v100_vf_period() -> u32;
     fn nv_rs_v100_vf_settle() -> u32;
     fn nv_rs_v100_p0_rail_extra_uv() -> u32;
@@ -5873,13 +5874,17 @@ fn stock_vf_interleaved(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
             request[raw.request.len() + j] = black_box(raw.scratch[j]);
             j += 1;
         }
-        stock_vf_raw_command(
+        if let Err(status) = stock_vf_raw_command(
             io,
             raw.high,
             raw.request.len(),
             raw.scratch.len(),
             0x300 + index as u32,
-        )?;
+        ) {
+            if !unsafe { nv_rs_v100_init_tolerant() } {
+                return Err(status);
+            }
+        }
     }
     Ok(())
 }
@@ -5947,7 +5952,15 @@ fn stock_vf_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
                     .notes
                     .note(NOTE_STOCK_VF + 0xe5, 0x200 + index as u32);
             }
-            Err(status) => return Err(status),
+            Err(status) => {
+                if unsafe { nv_rs_v100_init_tolerant() } {
+                    io.parts
+                        .notes
+                        .note(NOTE_STOCK_VF + 0x111, 0x200 + index as u32);
+                } else {
+                    return Err(status);
+                }
+            }
         }
         if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..)) {
             // The stock sends the class-0x19 Perf Load after PERF 2
@@ -6138,6 +6151,12 @@ fn stock_vf_begin(
         let seed = stock::Seed::parse(seed).map_err(|_| bad)?;
         stock_vf_prepare(io, &seed)?;
         stock_vf_start(io)?;
+    }
+    // W27 diagnostic: read the late SSMD table before the VOLT get. The get
+    // can answer 0x56 and abort, but the table (and its descriptors) is the
+    // evidence for the next step. The probe branch below already logs it.
+    if !unsafe { nv_rs_v100_ssmd_probe() } {
+        let _ = ssmd_log(io, 0x90, 0x100, 0x8f);
     }
     // The probe must return before the VOLT get below: with the groups not
     // started that get fails 0x56 and would abort the probe before the
