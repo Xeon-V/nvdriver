@@ -16,8 +16,11 @@ else:
     ).stdout
 
 notes = {}
+first = {}
 for m in re.finditer(r"bringup note ([0-9a-f]{8}) ([0-9a-f]{8})", text):
-    notes[int(m.group(1), 16)] = int(m.group(2), 16)
+    key, value = int(m.group(1), 16), int(m.group(2), 16)
+    notes[key] = value
+    first.setdefault(key, value)
 
 VF = 0x53560000
 STOCK = [0x202FBF00, 0, 0, 0, 0, 0, 0, 0x04000000, 0, 0x20207A00, 0, 0]
@@ -31,21 +34,35 @@ def hx(value):
     return "None" if value is None else f"0x{value:08x}"
 
 
-header = [vf(0xD0), vf(0xD1), vf(0xD2), vf(0xD3)]
+# The d0..d3 notes are logged twice: the early read in stock_vf_prepare
+# (verifies the W25 host write) and the late read in stock_vf_begin
+# (post-INIT state). W31 showed the late read can be zero after a completed
+# INIT while the early read proves the write took; judge the W25 fix on the
+# FIRST occurrence and report the late state separately.
+header_early = [first.get(VF + 0xD0 + i) for i in range(4)]
+header_late = [vf(0xD0), vf(0xD1), vf(0xD2), vf(0xD3)]
 args = [vf(0x140 + i) for i in range(12)]
 
 print("== W26 verdict ==")
-print("header d0..d3      :", [hx(x) for x in header])
-if header == [0x04000000, 0, 0, 0xC0]:
+print("header early d0..d3:", [hx(x) for x in header_early])
+if header_early == [0x04000000, 0, 0, 0xC0]:
     print("W25 header         : OK (mapped VA 0x4000000)")
-elif header == [0xFDB98000, 7, 0, 0xC0]:
+elif header_early == [0xFDB98000, 7, 0, 0xC0]:
     print("W25 header         : PHYSICAL (old W20 value)")
+elif header_early == [None, None, None, None]:
+    print("W25 header         : ABSENT (no early read)")
 else:
     print("W25 header         : UNEXPECTED")
+if header_late != header_early:
+    print("header late d0..d3 :", [hx(x) for x in header_late],
+          "(post-INIT state differs from the early read)")
 
 early, late = vf(0x2F), vf(0x8F)
 print("SSMD counts 2f/8f  :", early, late, "->",
       "PUBLISHED" if (early or late) else "EMPTY")
+if early == 1 and vf(0x151) == 0x0001000C and not late:
+    print("  note: the early count is the W30 pre-seeded descriptor, not a"
+          " PMU-published table (late count absent/0)")
 print("built args 140..14b:", [hx(x) for x in args])
 print("args stock-identical:", args == STOCK)
 print("control 130        :", hx(vf(0x130)), "(expect 0x0100ffd0)")
