@@ -192,6 +192,7 @@ unsafe extern "C" {
     fn nv_rs_v100_vfe_invalidate() -> bool;
     fn nv_rs_v100_ssmd_probe() -> bool;
     fn nv_rs_v100_init_tolerant() -> bool;
+    fn nv_rs_v100_late_unit0c() -> bool;
     fn nv_rs_v100_vf_period() -> u32;
     fn nv_rs_v100_vf_settle() -> u32;
     fn nv_rs_v100_p0_rail_extra_uv() -> u32;
@@ -5907,6 +5908,33 @@ fn stock_vf_perf_class19(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
     stock_vf_raw_command(io, false, len, 0, 0x340)
 }
 
+/// W28: place the unit-0x0c client blob at the SSMD descriptor's offset and
+/// re-post the interleaved block there, after the late table read.
+#[cfg(not(nv_rs_edu_guest))]
+#[inline(never)]
+fn stock_vf_late_unit0c(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
+    use nv_rs_core::gpu::gv100_pmu_stock as stock;
+    let mut found = None;
+    for index in 0..256u32 {
+        let at = io.surface_at(index * 16, 16)?;
+        let mut d = [0u8; 16];
+        io.bar2_read_bytes(at, &mut d)?;
+        let w = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+        if w(0) == 0x0001_000c && w(8) == 0x410 {
+            found = Some(w(4));
+            break;
+        }
+    }
+    let Some(offset) = found else {
+        io.parts.notes.note(NOTE_STOCK_VF + 0x150, 0);
+        return Ok(());
+    };
+    io.parts.notes.note(NOTE_STOCK_VF + 0x150, offset);
+    pmu_voltage_upload(io, offset, stock::CLIENT_GROUPS[0].bytes)?;
+    let _ = stock_vf_interleaved(io);
+    Ok(())
+}
+
 /// The original's start sequence up to the PERF load.
 #[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
@@ -5918,7 +5946,9 @@ fn stock_vf_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
         // Pmgr groups and the first Volt group. Without them the PMU accepts
         // the group posts but PERF 2 later answers 0x56.
         if index == 9 && !interleaved {
-            stock_vf_interleaved(io)?;
+            if !unsafe { nv_rs_v100_late_unit0c() } {
+                stock_vf_interleaved(io)?;
+            }
             interleaved = true;
         }
         // PERF function 2 is the stock's VFE enable. The stock first-open
@@ -6157,6 +6187,9 @@ fn stock_vf_begin(
     // evidence for the next step. The probe branch below already logs it.
     if !unsafe { nv_rs_v100_ssmd_probe() } {
         let _ = ssmd_log(io, 0x90, 0x100, 0x8f);
+    }
+    if unsafe { nv_rs_v100_late_unit0c() } {
+        let _ = stock_vf_late_unit0c(io);
     }
     // The probe must return before the VOLT get below: with the groups not
     // started that get fails 0x56 and would abort the probe before the

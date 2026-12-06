@@ -372,6 +372,10 @@ static bool v100_init_tolerant = false;
 module_param(v100_init_tolerant, bool, 0644);
 MODULE_PARM_DESC(v100_init_tolerant, "Diagnostic: continue the stock INIT START past unit-0x0c/VOLT command failures (default: 0), so the GET/PERF/THERM/CLK statuses and the late SSMD table can be captured");
 bool nv_rs_v100_init_tolerant(void) { return v100_init_tolerant; }
+static bool v100_late_unit0c = false;
+module_param(v100_late_unit0c, bool, 0644);
+MODULE_PARM_DESC(v100_late_unit0c, "Diagnostic: after the late SSMD read, place the 0x410 unit-0x0c client blob at the descriptor's assigned offset and re-post the interleaved block there (default: 0)");
+bool nv_rs_v100_late_unit0c(void) { return v100_late_unit0c; }
 static unsigned int v100_p0_gpc_max_ndiv = 204;
 module_param(v100_p0_gpc_max_ndiv, uint, 0644);
 MODULE_PARM_DESC(v100_p0_gpc_max_ndiv, "Upper bound for v100_p0_gpc_ndiv on cards with a PMU seed (7.5 MHz per step; 204=1530 MHz, the original's P0; up to 233=1747.5 MHz, the top of the PMU's own V/F curve). The rail follows the curve and never exceeds the PMU's reliability ceiling; power and temperature are the operator's to watch");
