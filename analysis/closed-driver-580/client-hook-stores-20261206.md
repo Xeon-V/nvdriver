@@ -42,12 +42,19 @@ is not the sub-object getter above. Next offline step: find the generic
 client init that calls `[client_type+0x140]` and identify the first argument
 (the hook) for the THERM unit `0x14`.
 
+## Follow-up: constructor call scan
+
+`DumpCtorCall.java` scanned the whole program for `MOV reg,[base+0x140]`
+(or `+0x160`) followed by `CALL reg` within 8 instructions: **0 hits**. The
+constructor is therefore not reached by a simple load/call pair in this
+object; the caller either copies the pointer elsewhere or the call is
+further away. The exact hook identity remains open.
+
 ## Evidence
 
-- `analysis/ghidra-gv100/scripts/DumpClientStores.java`
-- `analysis/ghidra-gv100/scripts/DumpClientStores2.java`
-- `analysis/ghidra-gv100/scripts/DumpRegion.java`
-- `analysis/ghidra-gv100/client-stores-dump.txt`
-- `analysis/ghidra-gv100/client-stores2-dump.txt`
-- `analysis/ghidra-gv100/region-dump.txt`
+- Repo copies: `analysis/closed-driver-580/DumpClientStores.java`,
+  `DumpClientStores2.java`, `DumpRegion.java`, `DumpCtorCall.java`.
+- Working copies/dumps: `analysis/ghidra-gv100/scripts/`,
+  `client-stores-dump.txt`, `client-stores2-dump.txt`, `region-dump.txt`,
+  `ctor-call-dump.txt`.
 - Binary: `/home/master/.cache/nvidia-580.178.04/extracted/kernel/nvidia/nv-kernel.o_binary`
