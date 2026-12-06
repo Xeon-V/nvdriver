@@ -5994,8 +5994,18 @@ fn stock_vf_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
         }
         if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..)) {
             // The stock sends the class-0x19 Perf Load after PERF 2
-            // (trace post 38, immediately after post 37 fn 02).
-            stock_vf_perf_class19(io)?;
+            // (trace post 38, immediately after post 37 fn 02). On this PCIe
+            // VBIOS PERF 2 itself answers 0x56 at INIT, so the class-0x19
+            // load answers 0x40 (invalid state); the runtime VFE re-init
+            // sends both again with the VFE state. Tolerate it at INIT when
+            // the tolerant knob is set, so the post-FECS late table/GET and
+            // the runtime tick still run.
+            if let Err(status) = stock_vf_perf_class19(io) {
+                if !unsafe { nv_rs_v100_init_tolerant() } {
+                    return Err(status);
+                }
+                io.parts.notes.note(NOTE_STOCK_VF + 0x112, status.0);
+            }
         }
     }
     Ok(())

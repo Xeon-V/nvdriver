@@ -55,6 +55,10 @@ mark "=== args/readback 120..14b ==="
 sudo -n dmesg | grep -E "bringup note 535601(2[0-9a-f]|3[0-7]|4[0-9a-f])" | tail -50
 mark "=== INIT stages 564f0 ==="
 sudo -n dmesg | grep -E "bringup note 564f0" | tail -30
+mark "=== late SSMD/unit0c ==="
+sudo -n dmesg | grep -E "bringup note 5356(008f|0150)" | tail -4
+mark "=== late interleaved / runtime 564f04 ==="
+sudo -n dmesg | grep -E "bringup note 564f04(0[0-5]|f0)" | tail -12
 mark "=== alarm ==="
 sudo -n dmesg | grep -E "414300ff|Xid|AER" | tail -5
 sudo -n dmesg > "$QA/w26-dmesg-$STAMP.log"

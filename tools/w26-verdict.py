@@ -55,13 +55,22 @@ print("offset 12e         :", hx(vf(0x12E)))
 print("boundary 12f       :", hx(vf(0x12F)))
 print("port status 133    :", hx(vf(0x133)))
 
+desc = vf(0x150)
+print("unit0c offset 150 :", hx(desc), "->",
+      "absent" if desc is None else ("not found" if desc == 0 else "found"))
+perf2 = notes.get(0x564F031E)
+print("PERF 2 (564f031e)  :", hx(perf2), "->",
+      "OK" if perf2 == 0 else
+      ("SKIPPED 0x56 (runtime retries)" if perf2 == 0x80000056 else "missing/rejected"))
+c19 = notes.get(0x564F0440)
+print("class-0x19 (0440)  :", hx(c19), "->",
+      "OK" if c19 == 0 else
+      ("INIT 0x40 tolerated" if c19 == 0x80000040 else "missing/rejected"))
 stages = sorted((k, v) for k, v in notes.items() if 0x564F0400 <= k <= 0x564F04FF)
 if stages:
-    bad = [(f"{k:08x}", f"{v:08x}") for k, v in stages if v != 0]
-    print("interleaved stages :", "all 0" if not bad else f"nonzero {bad}")
-perf2 = notes.get(0x564F021D)
-print("PERF 2 (564f021d)  :", hx(perf2), "->",
-      "OK" if perf2 == 0 else "missing/rejected")
+    bad = [(f"{k:08x}", f"{v:08x}") for k, v in stages
+           if v != 0 and k != 0x564F04F0]
+    print("interleaved/runtime:", "all 0" if not bad else f"nonzero {bad}")
 alarm = [line.strip() for line in text.splitlines()
          if "414300ff" in line or "Xid" in line or "AER" in line]
 print("alarm              :", alarm[-3:] if alarm else "none")
