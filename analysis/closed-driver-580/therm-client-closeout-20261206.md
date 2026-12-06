@@ -226,3 +226,21 @@ action, no reboot, no hardware. No hard-block command was attempted.
 - 250 W cap, ECC on, clocks unlocked but not overclocked; HBM stays 877 MHz.
 - Rail before clocks; 6,250 uV grid; 1,068,750 uV clamp; stop on SBE/DBE.
 - PR #534 stays draft until the hardware gate.
+
+## 11. Post-merge status (2026-12-06, W26)
+
+- `analysis/therm-client` is pushed to `fork/analysis/therm-client`
+  (`fe02fbc6`) and merged into `voyager/safe` (`6e5a96f5`) as an append to
+  #534. The merged full gate is 33 PASS + 3 SKIP + 0 FAIL, 1712 tests /
+  0 failed; module `2d639356`; guest `7a846f03`.
+- The W26 hardware branch adds the VOLT rail GET at INIT post 20
+  (`cefabffd`) and the mapped-VA super-surface header (`3fc2855a`), so the
+  next first open tests both the client-loop release point and the header.
+- Store-site follow-up (`client-hook-stores-20261206.md`): the `+0x2f8`
+  field is set from `_nv020152rm`'s first argument (ELF `0x1fffde`);
+  `_nv005865rm` registers the constructor at `client_type+0x140`
+  (`movq $_nv020152rm,0x140(%rdi)`). The generic init that calls it and the
+  hook identity remain open; `_nv059175rm`'s `+0x160`/`+0x168` are a
+  sub-object getter/setter, not the client hook.
+- The publication blockers in §6 are resolved: the fork push works with
+  `GIT_ASKPASS`, and #534 is the append target.
