@@ -1284,6 +1284,13 @@ impl pmu_ls_start::Io for PmuIo<'_, '_> {
                     _ => *field!(self, second_va) = Some(va),
                 }
                 self.parts.notes.note(code, (va >> 12) as u32);
+                // W24: the full mapped VA under the 5356 range too, next to
+                // the built argument word 7. The stock argument block carries
+                // 0x04000000 here (trace line 777065+).
+                self.parts.notes.note(NOTE_STOCK_VF + 0x136, (va >> 12) as u32);
+                self.parts
+                    .notes
+                    .note(NOTE_STOCK_VF + 0x137, (va >> 32) as u32);
             }
             Err(status) => self.parts.notes.note(NOTE_MAP_STATUS, status.0),
         }
@@ -1332,6 +1339,9 @@ impl pmu_ls_start::Io for PmuIo<'_, '_> {
         self.bar2_store(at + 8, 0)?;
         self.bar2_store(at + 12, 0xc0)?;
         Ok(true)
+    }
+    fn argument_control(&mut self, control: u32) {
+        self.parts.notes.note(NOTE_STOCK_VF + 0x130, control);
     }
     fn clock_frequency_khz(&mut self) -> Result<Result<u32, NvStatus>, NvStatus> {
         let software = &self.parts.fixed.software;
@@ -3860,6 +3870,12 @@ fn pmu_load(io: &mut PmuIo<'_, '_>) -> bool {
             };
             notes.note(NOTE_ARGUMENT_FREQUENCY, word(0));
             notes.note(NOTE_ARGUMENT_FLAGS, word(0x28));
+            // W24: the twelve words the boot built, to compare against the
+            // stock trace's 0xffd0 block (147435-147446): 0x202fbf00, six
+            // zeros, 0x04000000, 0, 0x20207a00, 0, 0.
+            for index in 0..12usize {
+                notes.note(NOTE_STOCK_VF + 0x140 + index as u32, word(index * 4));
+            }
             *field!(io, kernel_state) = outcome.state;
             outcome.status == NvStatus::OK && outcome.state == pmu_irq_service::STATE_STARTED
         }
@@ -5652,29 +5668,36 @@ fn ssmd_log(
     let hwcfg = io.reg_read(pmu_ls_start::HWCFG).unwrap_or(0);
     let bytes = pmu_ls_start::dmem_bytes(hwcfg);
     let offset = bytes.wrapping_sub(0x30);
-    let boundary = io.reg_read(pmu_ls_start::DMEM_BOUNDARY).unwrap_or(0) << 8;
+    let boundary_read = io.reg_read(pmu_ls_start::DMEM_BOUNDARY);
+    let boundary_raw = match boundary_read {
+        Ok(value) => value,
+        Err(status) => 0x8000_0000 | status.0,
+    };
+    let boundary = match boundary_read {
+        Ok(value) => value << 8,
+        Err(_) => 0,
+    };
     io.parts.notes.note(NOTE_STOCK_VF + 0x12c, hwcfg);
     io.parts.notes.note(NOTE_STOCK_VF + 0x12d, bytes);
     io.parts.notes.note(NOTE_STOCK_VF + 0x12e, offset);
-    io.parts.notes.note(NOTE_STOCK_VF + 0x12f, boundary);
-    let mode = if offset.wrapping_add(0x30) > boundary {
-        1u32 << 28
-    } else {
-        0
-    };
+    io.parts.notes.note(NOTE_STOCK_VF + 0x12f, boundary_raw);
+    let protected = offset.wrapping_add(0x30) > boundary;
+    // W24: AUTO_READ (1 << 25), the stock trace's read mode. W23 opened the
+    // port with AUTO_WRITE (1 << 24) and read the 0xbadd3e3a fill.
     for word in 0..12u32 {
         let address = offset.wrapping_add(word * 4);
-        if io
-            .reg_write(
-                pmu_ls_start::DMEMC,
-                (address & 0xffff) | mode | (1 << 24),
-            )
-            .is_ok()
-        {
+        let control = pmu_ls_start::read_control(address, protected);
+        if io.reg_write(pmu_ls_start::DMEMC, control).is_ok() {
             let value = io.reg_read(pmu_ls_start::DMEMD).unwrap_or(0);
             io.parts
                 .notes
                 .note(NOTE_STOCK_VF + 0x120 + word, value);
+            if protected {
+                let status = io.reg_read(pmu_ls_start::DMEMC).unwrap_or(0xffff_ffff);
+                if word == 0 {
+                    io.parts.notes.note(NOTE_STOCK_VF + 0x133, status);
+                }
+            }
         }
     }
     for index in 0..256usize {
