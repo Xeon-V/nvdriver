@@ -5653,6 +5653,10 @@ fn ssmd_log(
     let bytes = pmu_ls_start::dmem_bytes(hwcfg);
     let offset = bytes.wrapping_sub(0x30);
     let boundary = io.reg_read(pmu_ls_start::DMEM_BOUNDARY).unwrap_or(0) << 8;
+    io.parts.notes.note(NOTE_STOCK_VF + 0x12c, hwcfg);
+    io.parts.notes.note(NOTE_STOCK_VF + 0x12d, bytes);
+    io.parts.notes.note(NOTE_STOCK_VF + 0x12e, offset);
+    io.parts.notes.note(NOTE_STOCK_VF + 0x12f, boundary);
     let mode = if offset.wrapping_add(0x30) > boundary {
         1u32 << 28
     } else {
@@ -5661,7 +5665,10 @@ fn ssmd_log(
     for word in 0..12u32 {
         let address = offset.wrapping_add(word * 4);
         if io
-            .reg_write(pmu_ls_start::DMEMC, (address & 0xffff) | mode)
+            .reg_write(
+                pmu_ls_start::DMEMC,
+                (address & 0xffff) | mode | (1 << 24),
+            )
             .is_ok()
         {
             let value = io.reg_read(pmu_ls_start::DMEMD).unwrap_or(0);
