@@ -1,0 +1,52 @@
+# THERM client hook stores (`+0x2f8` / `+0x160`) — 2026-12-06
+
+Follow-up to `therm-client-callback-20261206.md` §9. The reads in
+`_nv016254rm` are confirmed; this note records the store-site search and
+what is still open.
+
+## Reads (confirmed)
+
+- `_nv016254rm` (ELF `0xa689c0`): `[client+0x160]` at ELF `0xa68a8?` and
+  `[client+0x2f8]` at ELF `0xa68a81` (Ghidra `0x6bd8291`), where
+  `client = *(gpu+0x2078)` and `+0x2f8` is called as
+  `fn(gpu, client)`.
+
+## Store search
+
+A full instruction scan (`DumpClientStores.java`, `DumpClientStores2.java`)
+over the closed driver found:
+
+- `_nv020152rm` (ELF `0x1ffcb0`, Ghidra `0x636f7ee`): `R14 = RDI` at
+  `0x1ffcbb`, then the same pointer is stored at `+0x48`, `+0xc0`,
+  `+0x148`, `+0x258`, `+0x2f8` (`0x1fffde`) and `+0x370`. This is a large
+  generic object constructor; the `+0x2f8` field is the **first
+  argument**, not an immediate function address.
+- The constructor is not called directly: the only relocation naming it is
+  `0xb40c97 R_X86_64_32S _nv020152rm`, i.e. a table entry. The caller that
+  supplies the first argument (the hook) is therefore reached through that
+  table, not a direct `call`.
+- `_nv059175rm` (ELF `0xa827c0`) is a sub-object constructor, not the
+  client: it sets `+0x160 = _nv016267rm`, `+0x168 = _nv016266rm`,
+  `+0x170 = _nv059160rm`, `+0xd8 = _nv059221rm` on the object returned by
+  its indirect allocation. `_nv016267rm` is a getter
+  (`return *(u8*)(param_2+0x150)`); `_nv016266rm` writes `+0x154`/`+0x15c`.
+  These are a different object's `+0x160` fields, not the THERM client's.
+
+## Conclusion
+
+The `+0x2f8` field is a constructor-supplied pointer; the exact THERM
+client constructor (the caller of `_nv020152rm` through the table at
+`0xb40c97`) is still unidentified. The `+0x160` client hook is not the
+sub-object getter above. Next offline step: resolve the table at
+`0xb40c97` (neighboring entries, the client type/index) and the caller
+that passes the first argument.
+
+## Evidence
+
+- `analysis/ghidra-gv100/scripts/DumpClientStores.java`
+- `analysis/ghidra-gv100/scripts/DumpClientStores2.java`
+- `analysis/ghidra-gv100/scripts/DumpRegion.java`
+- `analysis/ghidra-gv100/client-stores-dump.txt`
+- `analysis/ghidra-gv100/client-stores2-dump.txt`
+- `analysis/ghidra-gv100/region-dump.txt`
+- Binary: `/home/master/.cache/nvidia-580.178.04/extracted/kernel/nvidia/nv-kernel.o_binary`
