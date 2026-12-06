@@ -144,8 +144,9 @@ after each run. The committed `reports/vm-adapter-validation.json` references
 - PR #534: head `8ca1b24a`, merge ref `9a698a2e`, **draft**. CodeRabbit skips
   drafts.
 - `origin/master` fetched at `2e52c447` on 2026-12-06 (it moved during the
-  checks: `3fa1539e` -> `2e52c447`). The branch is **317 ahead / 32 behind**
-  master. A PR to `nvdriver:master` would duplicate the 313-commit #534, not
+  checks: `3fa1539e` -> `2e52c447`). The hardware base `8ca1b24a` is **313
+  ahead / 32 behind** master; this branch adds the commits in section 1 on
+  top. A PR to `nvdriver:master` would duplicate the 313-commit #534, not
   create a 4-commit analysis PR.
 - `fork` = `https://github.com/Xeon-V/nvdriver`; its `voyager/safe` is at
   `8ca1b24a`. A stacked PR
