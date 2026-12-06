@@ -60,5 +60,7 @@ sudo -n dmesg | grep -E "414300ff|Xid|AER" | tail -5
 sudo -n dmesg > "$QA/w26-dmesg-$STAMP.log"
 mark "=== verdict ==="
 python3 tools/w26-verdict.py "$QA/w26-dmesg-$STAMP.log"
+sudo -n systemctl start nvidia-persistenced.service netdata.service 2>/dev/null
+mark "monitor services restart rc=$?"
 mark "W26 window end rc=$rc"
 exit $rc
