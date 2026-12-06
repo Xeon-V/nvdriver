@@ -5477,7 +5477,6 @@ fn runtime_pmu_volt_restore(io: &mut PmuIo<'_, '_>, mut cur_uv: u32) {
 }
 
 /// A checked BAR2 upload. Do not send an RPC after any partial write/readback.
-#[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
 fn pmu_voltage_upload(io: &mut PmuIo<'_, '_>, offset: u32, bytes: &[u8]) -> Result<(), NvStatus> {
     let at = io.surface_at(offset, bytes.len())?;
@@ -5543,7 +5542,6 @@ fn runtime_pmu_volt_query_logic_rail(io: &mut PmuIo<'_, '_>) -> Result<u32, NvSt
 /// planned rail and GPC clock, +0x23/+0x24 the PWM-derived rail and the GPC
 /// NAFLL divider read back after a change, +0xe0/+0xe1/+0xe2 the status of a
 /// failed start, tick and of the return to the boot point.
-#[cfg(not(nv_rs_edu_guest))]
 const NOTE_STOCK_VF: u32 = 0x5356_0000;
 
 /// One GPU's stock-order V/F state.
@@ -5611,7 +5609,6 @@ fn stock_vf_target_khz(pci: *mut c_void) -> u32 {
 
 /// Fingerprint, then the groups: every window is cleared before the seed's
 /// regions go in, so the PMU reads exactly what the original left there.
-#[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
 /// Log the PMU super-surface member descriptors (SSMD table).
 ///
