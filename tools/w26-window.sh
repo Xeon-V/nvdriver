@@ -44,7 +44,7 @@ if [ -z "${used:-}" ] || [ "$used" -ge 1000 ]; then
   exit 6
 fi
 
-sudo -n env NDIVS=74 STEP_WAIT=10 sh tools/w24-args.sh
+sudo -n env NDIVS=74 STEP_WAIT=10 SSMD_PROBE="${SSMD_PROBE:-1}" INIT_TOLERANT="${INIT_TOLERANT:-0}" LATE_UNIT0C="${LATE_UNIT0C:-0}" sh tools/w24-args.sh
 rc=$?
 mark "w24 rc=$rc"
 mark "=== header d0..d3 ==="
