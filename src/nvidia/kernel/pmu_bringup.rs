@@ -72,6 +72,7 @@ use nv_rs_core::{
         pmu_init_groups, pmu_ls_start, pmu_objvolt, pmu_pmgr, pmu_surface_size, pmu_unload,
         pmu_volt,
         registers::RegisterIo,
+        vbios_tables,
         wpr_blob,
     },
     mmu::{bar2_setup, engine_discovery::EngineRecord, placement},
@@ -572,6 +573,12 @@ struct Persist {
     /// `runtime_pmu_power_bringup`, and dropped by `cleanup` if that never ran.
     #[cfg(not(nv_rs_edu_guest))]
     pmu_vbios: Option<PmuVbios>,
+    /// OBJVOLT: the `+0x152` gate evaluated from the captured VBIOS P[20]
+    /// table at init. The VOLT group posts stay fail-closed unless
+    /// `constructed` is true (at least one active VOLT device, matching
+    /// primary layouts, and all five regions inside the mapped super surface).
+    #[cfg(not(nv_rs_edu_guest))]
+    objvolt_state: Option<pmu_objvolt::ObjVoltState>,
 }
 
 impl Persist {
@@ -614,6 +621,7 @@ impl Persist {
             {
                 (&raw mut (*place).status_shape).write(None);
                 (&raw mut (*place).pmu_vbios).write(None);
+                (&raw mut (*place).objvolt_state).write(None);
                 (&raw mut (*place).stock_vf_started).write(false);
                 (&raw mut (*place).stock_vf_init_failed).write(false);
             }
@@ -2347,6 +2355,16 @@ fn init_locked(registers: &mut LockedGpuRegisters, parts: &mut Parts<'_>) -> boo
                     let gpu_id = unsafe { nv_rs_pci_gpu_id(io.registers.pci_token()) };
                     unsafe { nv_rs_pmu_power_log(gpu_id, 1, *e, 0, 0) };
                 }
+            }
+            #[cfg(not(nv_rs_edu_guest))]
+            {
+                let captured_ref = captured.as_ref();
+                let surface_bytes = u32::try_from(io.parts.fixed.surface_bytes).unwrap_or(u32::MAX);
+                let state = match vbios_tables::volt_table_slice(captured_ref.bytes()) {
+                    Some(p20) => pmu_objvolt::evaluate(p20, surface_bytes),
+                    None => pmu_objvolt::evaluate(&[], surface_bytes),
+                };
+                *field!(io, objvolt_state) = Some(state);
             }
             *field!(io, pmu_vbios) = captured.ok();
         }
@@ -4991,6 +5009,33 @@ fn runtime_pmu_volt_init_and_scale(
             );
         }
         return (false, pmu_volt::BOOT_VOLT_UV, false);
+    }
+
+    // The full `+0x152` gate: at least one active VBIOS P[20] VOLT device,
+    // matching primary layouts and all five regions mapped. Without the
+    // object graph the PMU's VOLT handler exits at PC 0x25d86
+    // (`[$r12] != 2`); posting anyway halts the PMU and breaks the ACR
+    // unload (414300ff dead0007).
+    #[cfg(not(nv_rs_edu_guest))]
+    {
+        let state = *field!(io, objvolt_state);
+        let constructed = state.is_some_and(|state| state.constructed);
+        if !constructed {
+            let devices =
+                u32::try_from(state.map_or(0, |state| state.vbios_devices)).unwrap_or(0xff);
+            let layouts = u32::from(state.map_or(false, |state| state.primary_layouts_match));
+            let regions = u32::from(state.map_or(false, |state| state.regions_mapped));
+            unsafe {
+                nv_rs_cmd_step_log(
+                    gpu_id,
+                    u32::from(pmu_volt::UNIT_VOLT),
+                    0,
+                    0x2d,
+                    (devices & 0xff) | (layouts << 8) | (regions << 9),
+                );
+            }
+            return (false, pmu_volt::BOOT_VOLT_UV, false);
+        }
     }
 
     let saved_budget = *field!(io, budget);

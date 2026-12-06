@@ -696,6 +696,13 @@ pub fn locate_clock_programs(image: &[u8]) -> Option<ClockProgramLayout> {
     None
 }
 
+/// Locate the `P[20]` VOLT device table in a PROM image. Returns the
+/// exact slice `_nv013044rm` consumes (`header + entries`).
+pub fn volt_table_slice(image: &[u8]) -> Option<&[u8]> {
+    let table = locate_volt_table(image)?;
+    image.get(table.offset..table.end())
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
