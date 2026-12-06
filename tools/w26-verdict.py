@@ -58,6 +58,7 @@ print("port status 133    :", hx(vf(0x133)))
 desc = vf(0x150)
 print("unit0c offset 150 :", hx(desc), "->",
       "absent" if desc is None else ("not found" if desc == 0 else "found"))
+print("unit0c desc 151..154:", [hx(vf(0x151 + i)) for i in range(4)])
 perf2 = notes.get(0x564F031E)
 print("PERF 2 (564f031e)  :", hx(perf2), "->",
       "OK" if perf2 == 0 else

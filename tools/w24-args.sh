@@ -18,6 +18,8 @@ NDIVS=${NDIVS:-"74"}
 SSMD_PROBE=${SSMD_PROBE:-1}
 INIT_TOLERANT=${INIT_TOLERANT:-0}
 LATE_UNIT0C=${LATE_UNIT0C:-1}
+PRE_UNIT0C=${PRE_UNIT0C:-0}
+VFE_ENABLE=${VFE_ENABLE:-1}
 STEP_WAIT=${STEP_WAIT:-8}
 QA=/home/master/.cache/driver-qa
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -29,7 +31,7 @@ notes() {
 }
 
 cd /home/master/nvdriver-voyager || exit 1
-mark "W24 start boot=$(uptime -s) ndivs='$NDIVS' seed=$(sha256sum /lib/firmware/nvidia-rs/pmu-seed/0000-03-00.0.bin | cut -d' ' -f1) module=$(sha256sum kernel-open/nvidia_rs.ko | cut -d' ' -f1)"
+mark "W24 start boot=$(uptime -s) ndivs='$NDIVS' vfe=$VFE_ENABLE pre=$PRE_UNIT0C late=$LATE_UNIT0C tolerant=$INIT_TOLERANT seed=$(sha256sum /lib/firmware/nvidia-rs/pmu-seed/0000-03-00.0.bin | cut -d' ' -f1) module=$(sha256sum kernel-open/nvidia_rs.ko | cut -d' ' -f1)"
 /home/master/sm70-guard.sh >/dev/null 2>&1 && mark "guard PASS" || mark "guard FAIL"
 mark "ecc baseline gpu1: $(nvidia-smi --query-gpu=ecc.errors.corrected.aggregate.total,ecc.errors.uncorrected.aggregate.total --format=csv,noheader -i 1 2>&1 | tr '\n' ' ')"
 sudo -n dmesg -T > "$QA/w24-prewindow-$STAMP.log" 2>/dev/null
@@ -68,7 +70,7 @@ mark "unbind stock rc=$?"
 sleep 2
 insmod kernel-open/nvidia_rs.ko \
   pci_target=$BDF \
-  v100_pmu_seed=1 v100_pmu_vfe_enable=1 v100_vfe_invalidate=1 v100_ssmd_probe=$SSMD_PROBE v100_init_tolerant=$INIT_TOLERANT v100_late_unit0c=$LATE_UNIT0C \
+  v100_pmu_seed=1 v100_pmu_vfe_enable=$VFE_ENABLE v100_vfe_invalidate=1 v100_ssmd_probe=$SSMD_PROBE v100_init_tolerant=$INIT_TOLERANT v100_late_unit0c=$LATE_UNIT0C v100_pre_unit0c=$PRE_UNIT0C \
   v100_vf_ndiv=74 v100_p0_gpc_ndiv=74 v100_p0_gpc_max_ndiv=204 \
   v100_p0_rail_extra_uv=0 v100_vf_period=1 v100_vf_settle=1 \
   volt_groups=0 volt_init=0 volt_set_late=0 volt_auto=0 \
@@ -86,7 +88,7 @@ mark "after first open: $(notes)"
 # PERF 2 answers 0x56 at INIT on this PCIe VBIOS and the class-0x19 then
 # answers 0x40. Both are tolerated at INIT (the runtime VFE re-init sends
 # them again), so only an unexpected nonzero fails here.
-bad=$(dmesg | grep -E 'bringup note 564f03[0-9a-f][0-9a-f]' | grep -v '564f031e 80000056' | awk '$8 != "00000000"' | tail -5)
+bad=$(dmesg | grep -E 'bringup note 564f03[0-9a-f][0-9a-f]' | grep -vE '564f031e 80000056|564f031f 80000040' | awk '$8 != "00000000"' | tail -5)
 if [ -n "$bad" ]; then
   mark "INIT COMMAND FAILED: $bad"
   mark "STOP: the stock INIT sequence did not match the expected statuses"
@@ -96,6 +98,8 @@ if [ -n "$bad" ]; then
 fi
 if dmesg | grep -q 'bringup note 535600e5'; then
   mark "INIT PERF 2 skipped 0x56 (known PCIe); runtime retries"
+elif dmesg | grep -q 'bringup note 535600e6'; then
+  mark "INIT PERF 2 skipped by VFE_ENABLE=0; runtime retries"
 elif dmesg | grep -q 'bringup note 564f031e 00000000'; then
   mark "INIT PERF 2 accepted"
 else

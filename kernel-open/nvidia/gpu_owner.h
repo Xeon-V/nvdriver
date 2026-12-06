@@ -56,6 +56,7 @@ bool nv_rs_v100_vfe_invalidate(void);
 bool nv_rs_v100_ssmd_probe(void);
 bool nv_rs_v100_init_tolerant(void);
 bool nv_rs_v100_late_unit0c(void);
+bool nv_rs_v100_pre_unit0c(void);
 u32 nv_rs_v100_p0_volt_uv(void);
 bool nv_rs_v100_volt_test_vector(void);
 bool nv_rs_v100_volt_live_vector(void);

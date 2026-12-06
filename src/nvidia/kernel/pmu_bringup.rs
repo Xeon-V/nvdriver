@@ -193,6 +193,7 @@ unsafe extern "C" {
     fn nv_rs_v100_ssmd_probe() -> bool;
     fn nv_rs_v100_init_tolerant() -> bool;
     fn nv_rs_v100_late_unit0c() -> bool;
+    fn nv_rs_v100_pre_unit0c() -> bool;
     fn nv_rs_v100_vf_period() -> u32;
     fn nv_rs_v100_vf_settle() -> u32;
     fn nv_rs_v100_p0_rail_extra_uv() -> u32;
@@ -5798,6 +5799,43 @@ fn stock_vf_prepare(
     for group in stock::CLIENT_GROUPS.iter() {
         pmu_voltage_upload(io, group.surface, group.bytes)?;
     }
+    // W30: the stock's INIT interleaved unit-0x0c SETs use the literal
+    // 0x43a60. The PMU's SSMD table is empty this early, so pre-seed the
+    // member-0x0C SET descriptor at the table's slot 0x0C before START.
+    // Run with v100_late_unit0c=0 so the interleaved block runs at INIT.
+    if unsafe { nv_rs_v100_pre_unit0c() } {
+        let offset = stock::CLIENT_GROUPS[0].surface;
+        let size = stock::CLIENT_GROUPS[0].bytes.len() as u32;
+        let d = [
+            (0x0001_000c_u32 & 0xff) as u8,
+            ((0x0001_000c_u32 >> 8) & 0xff) as u8,
+            ((0x0001_000c_u32 >> 16) & 0xff) as u8,
+            ((0x0001_000c_u32 >> 24) & 0xff) as u8,
+            (offset & 0xff) as u8,
+            ((offset >> 8) & 0xff) as u8,
+            ((offset >> 16) & 0xff) as u8,
+            ((offset >> 24) & 0xff) as u8,
+            (size & 0xff) as u8,
+            ((size >> 8) & 0xff) as u8,
+            ((size >> 16) & 0xff) as u8,
+            ((size >> 24) & 0xff) as u8,
+            0, 0, 0, 0,
+        ];
+        let at = io.surface_at(0x0c_u32 * 16, 16)?;
+        io.bar2_bytes(at, 16, |i| black_box(d[i]))?;
+        io.parts.notes.note(NOTE_STOCK_VF + 0x150, offset);
+        for word in 0..4 {
+            let value = u32::from_le_bytes([
+                d[word * 4],
+                d[word * 4 + 1],
+                d[word * 4 + 2],
+                d[word * 4 + 3],
+            ]);
+            io.parts
+                .notes
+                .note(NOTE_STOCK_VF + 0x151 + word as u32, value);
+        }
+    }
     // Early SSMD snapshot: the PMU may not have published the table this
     // early (W15 read zero members); `stock_vf_begin` takes the late one.
     let _ = ssmd_log(io, 0x30, 0x50, 0x2f);
@@ -5959,8 +5997,12 @@ fn stock_vf_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
         if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..))
             && !unsafe { nv_rs_v100_pmu_vfe_enable() }
         {
+            // W31: on this PCIe VBIOS PERF 2 answers 0x56 at INIT, so both the
+            // VFE enable and the class-0x19 load are skipped here. Sending the
+            // class-0x19 anyway answers 0x40 and poisons the later commands
+            // (W30). The runtime VFE re-init sends PERF 2 and class-0x19 with
+            // the VFE state.
             io.parts.notes.note(NOTE_STOCK_VF + 0xe6, 0x200 + index as u32);
-            stock_vf_perf_class19(io)?;
             continue;
         }
         let len = stock::step_request(step, field!(io, power_req_buf))
@@ -6045,6 +6087,12 @@ fn stock_vf_runtime_start(io: &mut PmuIo<'_, '_>) -> Result<(), NvStatus> {
         let len = stock::step_request_runtime(step, field!(io, power_req_buf))
             .ok_or(NvStatus::INVALID_ARGUMENT)?;
         stock_vf_command(io, len, 0x300 + index as u32)?;
+        // W31: the INIT path skipped the class-0x19 load with the failed PERF 2.
+        // At runtime PERF 2 is expected to succeed; send the class-0x19 load
+        // immediately after it, before PERF 0x0d reads the equations.
+        if matches!(step, stock::Step::Function(stock::UNIT_PERF, 0x02, ..)) {
+            stock_vf_perf_class19(io)?;
+        }
     }
     Ok(())
 }
