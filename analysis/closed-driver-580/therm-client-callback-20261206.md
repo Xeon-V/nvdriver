@@ -247,10 +247,11 @@ The captured heap element sizes are `request + 0x14`:
 | 0x24 | 0xa4 | 0xb8 | 0xb8 |
 
 The wire length is `0x14` for all four (`_nv012207rm` passes `0x14` to
-`_nv052461rm`), so this is **not** a wire mismatch. It does say the
-class-0x23 buffer/heap size in `GROUPS` disagrees with the captured
-`0x58 = 0x44 + 0x14`; the `0x164` value should be checked against the
-driver's first-open table before it is used for buffer sizing.
+`_nv052461rm`), so this is **not** a wire mismatch. The `0x164` is best read
+as a **buffer-size hypothesis** in `GROUPS`, not a proven wire or heap size:
+it disagrees with the captured `0x58 = 0x44 + 0x14`, and it still has to be
+reconciled against the driver's first-open table before it is used for buffer
+sizing.
 
 ## 8. Consequences for the port
 
@@ -284,9 +285,12 @@ No hardware was used; all evidence is static or from the existing captures.
 
 See `forum-research-20261206.md`. Two findings matter here:
 
-- The Xid 62 payload is a PMU crash record (PC + return addresses); the
-  trailing `0x00000011 0x00000000` is the EXCI/DBG pair. Capture the full
-  `NVRM: Xid ... 62, w0 … w7` line on the next halt.
-- The Chinese VBIOS research reaches 1785 MHz on an SXM2-16GB at factory
-  voltage through the XBAR field. It is a benchmark/fallback for the PCIe
-  card, not a replacement for the PMU VOLT path.
+- An upstream comment (`open-gpu-kernel-modules#1307`) reports that the Xid 62
+  payload is a PMU crash record (PC + return addresses), with the trailing
+  `0x00000011 0x00000000` as the EXCI/DBG pair. **The exact word mapping is not
+  yet proven for a V100 line**; capture the full `NVRM: Xid ... 62, w0 … w7`
+  line on the next halt and validate the indices before relying on them.
+- The Chinese VBIOS research sets 1785 MHz / measures 1777 MHz on an
+  SXM2-16GB at factory voltage through the XBAR field. It is a
+  benchmark/fallback for the PCIe card, not a replacement for the PMU VOLT
+  path.
