@@ -22,9 +22,10 @@ over the closed driver found:
   generic object constructor; the `+0x2f8` field is the **first
   argument**, not an immediate function address.
 - The constructor is not called directly: the only relocation naming it is
-  `0xb40c97 R_X86_64_32S _nv020152rm`, i.e. a table entry. The caller that
-  supplies the first argument (the hook) is therefore reached through that
-  table, not a direct `call`.
+  `0xb40c97 R_X86_64_32S _nv020152rm`. Disassembly shows it is the immediate
+  of `movq $_nv020152rm, 0x140(%rdi)` inside `_nv005865rm` (ELF `0xb3ee70`,
+  at `+0x1df0`), i.e. a **client-type registration** stores the constructor
+  at `client_type+0x140`, not a call.
 - `_nv059175rm` (ELF `0xa827c0`) is a sub-object constructor, not the
   client: it sets `+0x160 = _nv016267rm`, `+0x168 = _nv016266rm`,
   `+0x170 = _nv059160rm`, `+0xd8 = _nv059221rm` on the object returned by
@@ -34,12 +35,12 @@ over the closed driver found:
 
 ## Conclusion
 
-The `+0x2f8` field is a constructor-supplied pointer; the exact THERM
-client constructor (the caller of `_nv020152rm` through the table at
-`0xb40c97`) is still unidentified. The `+0x160` client hook is not the
-sub-object getter above. Next offline step: resolve the table at
-`0xb40c97` (neighboring entries, the client type/index) and the caller
-that passes the first argument.
+The `+0x2f8` field is the constructor's first argument. The constructor is
+registered at `client_type+0x140` by `_nv005865rm`; the generic client init
+that calls `[client_type+0x140]` supplies the hook. The `+0x160` client hook
+is not the sub-object getter above. Next offline step: find the generic
+client init that calls `[client_type+0x140]` and identify the first argument
+(the hook) for the THERM unit `0x14`.
 
 ## Evidence
 
