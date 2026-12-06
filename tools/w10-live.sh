@@ -26,6 +26,7 @@ notes() {
 cd /home/master/nvdriver-voyager || exit 1
 mark "W10 start boot=$(uptime -s) ndivs='$NDIVS' seed=$(sha256sum /lib/firmware/nvidia-rs/pmu-seed/0000-03-00.0.bin | cut -d' ' -f1) module=$(sha256sum kernel-open/nvidia_rs.ko | cut -d' ' -f1)"
 /home/master/sm70-guard.sh >/dev/null 2>&1 && mark "guard PASS" || mark "guard FAIL"
+mark "ecc baseline gpu1: $(nvidia-smi --query-gpu=ecc.errors.corrected.aggregate.total,ecc.errors.uncorrected.aggregate.total --format=csv,noheader -i 1 2>&1 | tr '\n' ' ')"
 sudo -n dmesg -T > "$QA/w5-prewindow-$STAMP.log" 2>/dev/null
 if sudo -n dmesg | grep -q "414300ff dead0007"; then
   mark "DEAD0007 ALREADY SET: refuse"
