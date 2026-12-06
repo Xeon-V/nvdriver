@@ -25,7 +25,7 @@ fn group_and_function_requests_match_the_captured_ones() {
     assert_eq!(step_request_runtime(START[0], &mut out), Some(0x14));
     assert_eq!(nonzero(&out[..0x14]), [(1, 0x13), (4, 0x1b), (0x10, 0x1c)]);
     // THERM function 3.
-    assert_eq!(step_request(START[14], &mut out), Some(0x14));
+    assert_eq!(step_request(START[15], &mut out), Some(0x14));
     assert_eq!(
         nonzero(&out[..0x14]),
         [
@@ -38,25 +38,25 @@ fn group_and_function_requests_match_the_captured_ones() {
         ]
     );
     // CLK load of the ADCs, then of the effective-average feature.
-    assert_eq!(step_request(START[26], &mut out), Some(0x20));
+    assert_eq!(step_request(START[27], &mut out), Some(0x20));
     assert_eq!(
         nonzero(&out[..0x20]),
         [(1, 0x0d), (2, 0x0a), (4, 0x1b), (0x10, 2), (0x14, 0x18)]
     );
     // The V/F curve read: CLK class 5, copy-out.
-    assert_eq!(step_request(START[32], &mut out), Some(0x124));
+    assert_eq!(step_request(START[33], &mut out), Some(0x124));
     assert_eq!(
         nonzero(&out[..0x124]),
         [(1, 0x0d), (4, 0x1b), (0x10, 5), (0x11, 1)]
     );
     // The limits read keeps its one input byte.
-    assert_eq!(step_request(START[31], &mut out), Some(0x54));
+    assert_eq!(step_request(START[32], &mut out), Some(0x54));
     assert_eq!(
         nonzero(&out[..0x54]),
         [(1, 0x13), (2, 0x0e), (4, 0x1b), (0x50, 7)]
     );
     // The monitored equations: mask 7, then equation 0, 3 and 2 with type 2.
-    assert_eq!(step_request(START[30], &mut out), Some(0x214));
+    assert_eq!(step_request(START[31], &mut out), Some(0x214));
     assert_eq!(
         nonzero(&out[..0x214]),
         [
@@ -103,6 +103,28 @@ fn start_sequence_has_every_group_once_in_order() {
     for pair in GROUPS.windows(2) {
         assert_ne!(pair[0].surface, pair[1].surface);
     }
+}
+
+#[test]
+fn volt_rail_get_sits_between_the_load_and_therm_six() {
+    // Captured stock posts 19/20/21: VOLT fn 3 (LOAD), VOLT fn 4 (rail GET),
+    // THERM fn 6. The class-0x24 node waits on command 21 (the GET), so the
+    // GET must be posted at this point, not after the INIT hook.
+    let load = START
+        .iter()
+        .position(|step| matches!(step, Step::Function(UNIT_VOLT, 0x03, 0x10, _)))
+        .expect("VOLT LOAD step");
+    assert!(matches!(
+        START[load + 1],
+        Step::Function(UNIT_VOLT, 0x04, 0x18, _)
+    ));
+    assert!(matches!(
+        START[load + 2],
+        Step::Function(UNIT_THERM, 0x06, 0x1c, _)
+    ));
+    let mut out = [0xa5u8; REQUEST_MAX];
+    assert_eq!(step_request(START[load + 1], &mut out), Some(0x18));
+    assert_eq!(nonzero(&out[..0x18]), [(1, 0x0e), (2, 4), (4, 0x1b)]);
 }
 
 #[test]

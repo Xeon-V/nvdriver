@@ -147,7 +147,7 @@ pub enum Step {
 /// units interleaved there (I2C/InfoROM 0x0c, 0x04, 0x06, PERFMON 0x11) and
 /// without the two PMGR function requests, which do not set up V/F state.
 /// Then sequence numbers 0x28..0x2a: the monitored equations and the two reads.
-pub const START: [Step; 33] = [
+pub const START: [Step; 34] = [
     Step::Group(0),
     Step::Group(1),
     Step::Group(2),
@@ -161,6 +161,11 @@ pub const START: [Step; 33] = [
     Step::Group(10),
     Step::Group(11),
     Step::Function(UNIT_VOLT, 0x03, 0x10, &[]),
+    // Post 20 in the captured stock stream: VOLT func 4 (rail GET, payload
+    // 0x18) sits between the LOAD and THERM func 6. The client loop's
+    // class-0x24 node waits on command 21 (this GET); omitting it left the
+    // class-0x24 group released too early and the INIT table unpublished.
+    Step::Function(UNIT_VOLT, 0x04, 0x18, &[]),
     Step::Function(UNIT_THERM, 0x06, 0x1c, &[]),
     Step::Function(
         UNIT_THERM,
