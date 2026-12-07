@@ -1516,6 +1516,9 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 // phase localizes the hang without guessing.
                 let phase = unsafe { nv_rs_v100_volt_phase() };
                 if phase == 1 {
+                    // Any early bail must also close the later post-SEC2/FECS
+                    // placement, which is gated on !volt_attempted.
+                    *field!(self, volt_attempted) = true;
                     let _ = transport;
                     return Ok(());
                 }
@@ -1525,10 +1528,12 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 self.parts.notes.note(0x504d_00b6, 0);
                 self.parts.notes.note(0x504d_00b7, magic);
                 if phase == 2 {
+                    *field!(self, volt_attempted) = true;
                     let _ = transport;
                     return Ok(());
                 }
                 if magic != BUILD_MAGIC {
+                    *field!(self, volt_attempted) = true;
                     let _ = transport;
                     return Ok(());
                 }
@@ -1541,6 +1546,7 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 // isolation escape hatch and is documented unsafe.
                 if !unsafe { nv_rs_volt_unsafe_init_post() } {
                     self.parts.notes.note(0x504d_0117, 0);
+                    *field!(self, volt_attempted) = true;
                     let _ = transport;
                     return Ok(());
                 }

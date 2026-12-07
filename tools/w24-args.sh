@@ -95,6 +95,24 @@ sleep 1
 echo "$BDF" > /sys/bus/pci/drivers/nvidia/unbind 2>/dev/null
 mark "unbind stock rc=$?"
 sleep 2
+# Every parameter name must exist in the .ko: the kernel only logs
+# "unknown parameter ... ignored" and insmod still returns 0, silently
+# leaving the knob at its default (the first phase-1 attempt died that way
+# with `volt_phase` vs `v100_volt_phase`).
+known=$(modinfo -F parm kernel-open/nvidia_rs.ko 2>/dev/null | cut -d: -f1)
+for p in pci_target v100_pmu_seed v100_pmu_vfe_enable v100_vfe_invalidate \
+         v100_ssmd_probe v100_init_tolerant v100_late_unit0c v100_pre_unit0c \
+         v100_vf_ndiv v100_p0_gpc_ndiv v100_p0_gpc_max_ndiv v100_p0_rail_extra_uv \
+         v100_vf_period v100_vf_settle volt_groups volt_init volt_set_late \
+         volt_auto volt_probe volt_early init_groups v100_volt_phase \
+         volt_unsafe_init_post v100_p0_volt_uv v100_pmu_power v100_pmu_copyout \
+         open_trace runtime_engines; do
+  if ! printf '%s\n' "$known" | grep -qx "$p"; then
+    mark "STOP: module has no parameter '$p'; insmod would silently ignore it"
+    exit 8
+  fi
+done
+mark "params verified against the module"
 insmod kernel-open/nvidia_rs.ko \
   pci_target=$BDF \
   v100_pmu_seed=$V100_PMU_SEED v100_pmu_vfe_enable=$VFE_ENABLE v100_vfe_invalidate=$VFE_INVALIDATE v100_ssmd_probe=$SSMD_PROBE v100_init_tolerant=$INIT_TOLERANT v100_late_unit0c=$LATE_UNIT0C v100_pre_unit0c=$PRE_UNIT0C \
