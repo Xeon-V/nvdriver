@@ -434,5 +434,8 @@ Done today:
   (`0111/0113/0115 = 768750`, `0112=0`, `0114=3`, VOLT line
   `load=0 set=0`, no halt); stage 3 the same at 781250 plus the achieved
   `GPC … -> 1380.0 MHz` boost line. Any verdict failure keeps its rc.
-- Final gate on the committed HEAD (`978da1e8`) rerun after both commits;
-  result recorded in the session report and `/tmp/opencode/`.
+- **Final gate on committed HEAD `118f104f`: rc=0, 36 PASS + 4 SKIP +
+  0 FAIL**, workspace **2032 passed / 0 failed**, module unchanged at
+  `bed92651ac6aaf07e7d25c89faa93826e829083fe9f5c254eb6de1dd8f47c623`.
+  Log `/tmp/opencode/validate-offline-final-118f104.log`. This is the
+  quiet-tree gate for the next owner-run hardware window.
