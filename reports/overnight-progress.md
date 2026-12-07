@@ -611,3 +611,33 @@ stage-1 verdict.
   2 devices), then the `VOLT_PHASE=1` gate-entry run with the stage-2 knob
   set, then `VOLT_PHASE=2` if phase 1 is clean. Each run needs its own cold
   cycle because teardown leaves GPU1 unbound.
+
+## 2026-12-07 (8) — F1 verified on silicon; G1 wired; W-2a ready
+
+- **W-1a PASS (19:31, module `10096df1`).** Power-only window: `stage=4
+  a=1..7 b=0 c=0x60` (seven Perf/PMGR SETs accepted), `stage=3 a=8 b=4`
+  (PWR_DEVICE refused by design, #136), `stage=7 a=7`; no VOLT lines,
+  `dead0007=0`, rc=0. First silicon proof that the shape-game fix posts the
+  prerequisite groups instead of zero.
+- **Phase 0 audit (0.1–0.3).** START replay **34/34 byte-perfect** after the
+  `GROUPS[14]` fix; seed surfaces **32/33** identical (all three VOLT
+  surfaces match). F1 root cause: `pwr_device_status_shape` gated the whole
+  sequence (`stage=2 a=0xffff`, `stage=7 a=0` → zero groups before VOLT).
+  Report: `analysis/closed-driver-580/replay-parity-20261207.md`. Open:
+  PMGR `0x2a`/`0x27`/`0x29` builder diffs; client blobs unverifiable;
+  CLK class-2 volatile bytes. `fresh-init-gpu1.bin` is not a group oracle.
+- **GitHub check.** PR #534: open/ready, head `110079ee`, CodeRabbit success,
+  6 unresolved threads (3 critical code-addressed, 3 autopilot findings fixed
+  in `39e5d99f`: atomic lock, boot-scoped reclaim, phase kept on failure),
+  `mergeable_state=dirty`. 12 local commits unpushed (including the handover).
+- **G1 wired (`8645193c`, `4b0769e2`, `ff0bb898`).** `receive_init` runs
+  `Boot::accept` before any post (metadata → timer → queues → Falcon → single
+  `ready` → `notify_clients`); lifecycle failures use `Ok(non-OK)` →
+  `STATE_INIT_FAILED`; the `volt_unsafe_init_post` gate now controls only the
+  SET RPC. Docs: `docs/g1-invariants.md`, `docs/g1-w2a-diagnostics.md`,
+  `reports/g1-ready.md` (13/13). Verdict: `tools/w34-verdict.py --stage 4`.
+  Gate: `validate_all --offline` rc=0 (37 PASS / 0 FAIL, 2038 tests), module
+  gate PASS, fmt clean. Module `1bc017a8…`.
+- **Next:** cold boot → W-2a (env in `HANDOVER-20261207.md`), verdict
+  `--stage 4`; contingency `CMDSTEP … step=45` = OBJVOLT gate (constructors).
+  W-2b after a clean W-2a (`VOLT_UNSAFE=1`, supervised).
