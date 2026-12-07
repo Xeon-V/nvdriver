@@ -528,3 +528,12 @@ rc=0, no halt, no Xid/AER, `dead0007=0`, GPU1 left unbound.
   and is now proven to hang this card; stage 2/3 stay parked. Next is the
   seed/START replay (already in the branch) plus `_nv051847rm` steps 3-4 and
   freeze-proof disk tracing.
+- **Step 6 gap (offline):** `_nv051847rm` steps 2-4 exist in
+  `gpu/pmu_init.rs` + `gpu/pmu_post_init.rs` but are wired only through
+  `kernel/pci.rs` (the Maxwell/Pascal path). The GV100
+  `pmu_fbq::Transport::receive_init` (`gpu/pmu_fbq.rs:446-479`) skips queue
+  install, timer config, build record and the sw-managed area, then calls
+  `init_done` — the documented reason LPQ posts from that callback go
+  unserviced. Fix: route the GV100 path through `pmu_post_init::Boot` with a
+  `PmuIo` `Services` impl, after REA of the five routines and `_nv059880rm`.
+  No code change yet.
