@@ -966,6 +966,51 @@ that the loaded point is one 6,250 uV VID step applied by the PMU.
 `pmu_volt::P0_1380_IDLE_UV` and `P0_1380_LOADED_UV` pin both points, and
 `target_volt_uv_for_ndiv(184)` equals the loaded one.
 
+## 2026-12-07c: `_nv051847rm` re-REA — exact order, and why the GV100 path must not post first
+
+Disassembly of 580.178.04 `_nv051847rm` (`0x9f6f30`, 251 lines) and its
+callees (`/tmp/opencode/rea-*.txt`). Call order, with the message body as
+`rdx` (element+4; our `InitMessage` offsets are element-relative, i.e. +4):
+
+1. `_nv028473rm(msg[0x22])` — firmware status; non-zero aborts (0xffff).
+2. `_nv052268rm` — flush 0x34 at super-surface `0x10610` and check the
+   `0xa7c66ad2` build magic.
+3. `_nv059880rm(msg+0x24)` — store the build record (0 unless
+   `[gpu+0x430]`); our `init_build_magic` covers only step 2.
+4. **Queues:** `[gpu+0x56c] == 0` ? `_nv052414rm` : `_nv052416rm`, with
+   `(rm, gpu, msg)`. Lengths come from `msg[0x10]/[0x12]/[0x14]`
+   (element `+0x14/+0x16/+0x18`); `pmu_init::decode` already decodes these
+   three queues plus the command pool and falcon value.
+5. **Sw-managed area:** `_nv052431rm(queue_obj, msg[0x1c], msg[0x1e])`,
+   which is `_nv052004rm(queue_obj+0x9e0, base, len)`:
+   align base up and base+len up to 32, refuse `size > 0x101f` (status
+   `0x1a`), store aligned base at `+0`, `size>>5` at `+4` and `+8`, and fill
+   `+0xc..+0x8c` (32 entries) with `0xff`.
+6. `_nv028435rm(msg[0x20])` — falcon descriptor with the message's falcon
+   value.
+7. Mark `[gpu+0x583] = 1`, `[queue_obj+0x80] = 4`.
+8. `_nv051824rm` — the client list (the OEM's VOLT/perf/power posts live
+   here).
+9. `[queue_obj+0x80] = 0`; optional `_nv023889rm` GSP-handoff branch.
+
+So on this firmware the queue owners, the sw-managed allocator and the
+falcon descriptor are published **before** `_nv051824rm` runs, and every
+group post is inside that client walk. The GV100 path in
+`pmu_fbq::Transport::receive_init` publishes the tail, reads two build
+fields and calls `init_done` — none of steps 3-6 happen — then `init_done`
+posts. That is the ordering difference, and it matches both the documented
+"PMU does not service LPQ commands posted from `init_done`" and the stage-2
+freeze.
+
+Implementation note: `gpu/pmu_init.rs` (queue/pool decode) and
+`gpu/pmu_post_init.rs` (OEM order: metadata, timer config, `install_queues`,
+falcon value, client notify, power-ready) already implement steps 2-8, but
+only `kernel/pci.rs` wires them (Maxwell/Pascal). The GV100 fix is a
+`Services` impl over `PmuIo` and routing `receive_init` through
+`pmu_post_init::Boot::accept` before any post.
+
+
+
 ## 2026-12-07b: the VOLT device entry's VBIOS source is the P[27] V/F entry, not P[20]
 
 REA + offline probe for `cf2fe04`. `_nv016574rm`/`_nv060673rm` fill the
