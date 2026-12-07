@@ -577,6 +577,27 @@ stage-1 verdict.
   `HANDOVER-20261205.md`), one cold boot each; no stage verdict on those
   runs. Phase 0 only after the hang is localized.
 
+## 2026-12-07 (7) — phase knobs made effective; autopilot
+
+- **Attempt 1 was not phase 1.** The kernel logged `unknown parameter
+  'volt_phase' ignored`; w24 passed `volt_phase=` but the parameter is
+  `v100_volt_phase`, so phase stayed 0 and the full block ran — a third
+  freeze reproduction (insmod 17:46:39, boot ends 17:46:42). Fixed in
+  `8facce82`; w24 now also pre-flights **every** parameter name against
+  `modinfo` and refuses before insmod (the kernel only warns and insmod
+  returns 0, so a typo is otherwise silent).
+- **Isolation would have been contaminated (`edbf77d7`).** An early return
+  from `init_done` left `volt_attempted` false, so the post-SEC2/FECS
+  caller (`pmu_bringup.rs:3081`) would still post the full VOLT sequence.
+  All three bails (phase 1/2, magic mismatch, unsafe-closed) now set it.
+  Module `bc8b838e`; gate 37 PASS + 4 SKIP, workspace 2032/0.
+- **Autopilot `3c38f88c`:** `tools/w35-autopilot.sh` + automation (10 min)
+  runs phase 1 then 2 only when the owner drops `/tmp/opencode/w35-go`
+  after a cold boot; refuses if the module is loaded, a window runs, GPU1
+  is not stock, fewer than two devices enumerate, or `dead0007` is set;
+  consumes the marker. Phase 0 is not automated. Dry run without the
+  marker exits silently (rc=0).
+
 ## Blocked (current, 2026-12-07 15:50 UTC)
 
 - **Code, tests, gate and PR are done and green** (module `01ae0d3c`,
