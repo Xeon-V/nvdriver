@@ -439,3 +439,44 @@ Done today:
   `bed92651ac6aaf07e7d25c89faa93826e829083fe9f5c254eb6de1dd8f47c623`.
   Log `/tmp/opencode/validate-offline-final-118f104.log`. This is the
   quiet-tree gate for the next owner-run hardware window.
+
+## 2026-12-07 (3) — external review assessed; fan guard added
+
+An external review raised four points. Verdicts against this repo:
+
+- **"Signed PMU firmware blocks V/F for GV100" — already modeled, not a new
+  gate.** The hardware lock is the Level-3 VID protection this project has
+  documented for weeks: `0x20324 = 0x8f`, CPU writes to `0x20344` are
+  refused, and `boost_gv100_p0` verifies the duty and returns `VidBlocked`
+  (`gv100_p0_boost.rs:97,117,378`; `VOYAGER.md`). Stock 580.178.04 does not
+  bypass that either — it moves the rail through the **PMU VOLT unit**
+  (measured on this card: 781,250 µV / duty 77, 2026-12-04). The port posts
+  the same RPCs over the queue that already services our nine Perf/PMGR
+  groups and ACR Falcon requests; Nouveau's signed-firmware note is about
+  Nouveau lacking NVIDIA's firmware construction, while this driver boots
+  NVIDIA's own signed LS image from the card. If the PMU enforces anything,
+  it appears as a refusal/halt on the VOLT command — exactly what the new
+  stage-2 fail-closed verdict catches. No extra "signature test" is needed
+  beyond stage 2; the W33 freeze suspects (transport aliasing, copy-out
+  shape) remain the leading problems.
+- **"Unsynchronized fan PWM writes can zero the GV100 fan" — audit: cannot
+  happen here.** No live path writes fan registers: `fan_cooler.rs`'s
+  `apply_pwm_duty`/`read_tach_rpm` have no callers outside its mock-register
+  tests; `thermal_power`/`rmapi_engine` hold policy state only; `kernel-open`
+  makes no pwm/tach writes. Added `tests/offline/test_no_fan_mmio.py` (wired
+  into `validate_all.sh`) banning the register constants, the helper calls
+  outside `fan_cooler.rs`, and the Pascal/GV100 offsets `0x10eb1x`/`0x118f00`.
+- **AER/ECC recovery "underestimated" — deliberately fail-closed.** The
+  driver has `rc_watchdog`/`rc_recovery`/`ecc_poison` models, but auto-reset
+  is intentionally absent: on this board a sysfs reset/rebind after an RM
+  fault is the documented hazard (`VOYAGER.md`), so the policy is stop on
+  Xid/AER, external reset/cold cycle (the 2026-12-01 HBM DBE incident is the
+  case study). Live fault injection is out of scope by the safety rules.
+- **Performance "within noise" — consistent with the repo.** PARITY docs
+  already report resident/paging workloads OEM-equivalent; the remaining
+  item is the 1380 headroom, which is what the staged window tests.
+- **Gate with the guard:** `bash tools/validate_all.sh --offline` now runs
+  **37 PASS + 4 SKIP + 0 FAIL**, rc=0, workspace **2032/0**;
+  `test_no_fan_mmio` PASS; module unchanged
+  `bed92651ac6aaf07e7d25c89faa93826e829083fe9f5c254eb6de1dd8f47c623`.
+  Log `/tmp/opencode/validate-offline-fanguard.log`.
