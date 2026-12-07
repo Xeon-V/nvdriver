@@ -47,7 +47,7 @@ LOG=$QA/w24-$STAMP.log
 exec >>"$LOG" 2>&1
 mark() { echo "$(date +%H:%M:%S) $*"; sync; }
 notes() {
-  dmesg | grep -E 'bringup note (5356|564f0|414300ff)|PMU CMDSTEP|GV100 PMU (power|VOLT)' | tail -60 | tr '\n' '|'
+  dmesg | grep -E 'bringup note (5356|564f0|414300ff)|PMU CMDSTEP|GV100 PMU (power|VOLT)|GV100 (P0 boost|VID priv)' | tail -60 | tr '\n' '|'
 }
 
 cd /home/master/nvdriver-voyager || exit 1
