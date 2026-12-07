@@ -966,6 +966,39 @@ that the loaded point is one 6,250 uV VID step applied by the PMU.
 `pmu_volt::P0_1380_IDLE_UV` and `P0_1380_LOADED_UV` pin both points, and
 `target_volt_uv_for_ndiv(184)` equals the loaded one.
 
+## 2026-12-07e: fork scan — the CLK side exists in The-Geek-Freaks' V100 fork
+
+Scanned the 100 forks of `nvdriver/nvdriver` (API, 2026-12-07): all but one
+are plain `master` snapshots (heads `900e2cf1`, `dd923181`, `3ab7efc6`, …)
+with no custom work. The exception is
+`The-Geek-Freaks/nvdriver-v100-overclock` at `9340b3a0b8` ("build 9, merge
+with nvdriver master of 2026-12-07"), a genuine V100 overclock fork.
+
+Its tree contains **seven CLK-side files this branch does not have** — the
+`CLK 1,2,4,5,6` part of the OEM sequence, which our port lacks entirely (we
+cover Perf/Pmgr + VOLT only):
+
+| file | purpose |
+|---|---|
+| `src/nvidia/src/gpu/gv100_pmu_clk.rs` (427 L) | BIT 'C' `CLK_DOMAIN` parser (nvgpu `clk_domain.c`/`bios.h`, commit `302165ad4b9b`); B3 ROM v0x10, header 7, entry 9, HAL 3; Fixed/Master/Slave kinds |
+| `gv100_pmu_clk_prog.rs` (245 L) + tests | BIT 'C' slot 3 `CLK_PROG` parser: 13-byte entries, four 3-byte slave records, one 2-byte VF record, 64 VFE roots |
+| `gv100_pmu_clk_wire.rs` (551 L) | wire helpers: `CLK_UNIT = 0x0d`, `CLK_PROG_CLASS = 2`, surface `0x7f3f0` (hdr `0x30`, entry `0xb0`), `CLK_VF_POINT_CLASS = 5`, surface `0x8a370` (hdr `0x110`, entry `0x20`) |
+| `gv100_pmu_fll.rs` (241 L) + tests | BIT 'C' FLL/VIN parser (nvgpu `clk_fll.c`/`clk_vin.c`), legacy LUT grid, deliberately no MMIO/fuse reads |
+
+Two details worth reconciling with our REA: their `CLK_UNIT` is `0x0d` (our
+`pmu_volt::VfInitStep` list used `0x0c` for CLK_DOMAIN/CLK_PROG/CLK_VF_POINT
+— one of the two is wrong for this firmware), and the class-5 V/F-point
+surface `0x8a370` is exactly the "CLK class 5 status" the SXM2 method reads
+for the curve.
+
+Recommendation: port these parsers/wire helpers behind the same fail-closed
+pattern (they emit nothing without the OEM setup), verify each constant
+against 580.178.04 + the VBIOS before use, and keep the attribution. They do
+not by themselves fix the INIT-callback freeze, but they are the missing
+half of the OEM order once the setup exists.
+
+
+
 ## 2026-12-07d: end-to-end decode (Ghidra read-only + raw assembly)
 
 `DumpEndToEnd.java` (read-only, `/tmp/opencode/endtoend-dump.txt`) plus the
