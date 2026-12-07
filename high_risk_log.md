@@ -115,3 +115,7 @@ High-risk log:
 32. Command: `PATCH /repos/nvdriver/nvdriver/pulls/534 {"draft": false}` (owner: "help the team send for review"), plus a review-request note; token in a 0600 `curl -K` header file, deleted afterwards.
     Why: marking a PR ready is a public state change that notifies watchers and triggers automated review; it is reversible (`draft: true`) and does not merge anything. It also departs from the earlier "draft until the 1380 gate" plan at the owner's explicit request.
     Result: **converted to ready for review.** REST `PATCH {"draft": false}` returned 200 but left `draft: true` (unsupported for this field); the GraphQL `markPullRequestReadyForReview` mutation succeeded (`isDraft: false`, `state: OPEN`, `number: 534`). Final state: **draft=false**, head `852c3f4f9d`, `state=open`; the review-request comment is https://github.com/nvdriver/nvdriver/pull/534#issuecomment-7486584049 (15:17:30Z). At 15:17 UTC there were 0 reviews and 0 check-runs yet (automated review had not started); the merge gate itself is unchanged. Reversible with `convertPullRequestToDraft`.
+
+33. Command: follow-up `git push` of the local docs commit (`5d08210`, audit record for the review hand-off) to `voyager/safe` (owner: "local yes"), via the same 0600 askpass; then verify the PR head.
+    Why: refreshes the public PR head so reviewers see the audit trail matching the review request; fast-forward only, no history rewrite.
+    Result: record sha and verification here; no secrets, askpass removed.
