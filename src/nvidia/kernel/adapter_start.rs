@@ -1011,7 +1011,9 @@ fn bar2_bringup(
         bar2_diag_verify(pci, &mut io, &mut window, &plan);
     }
     if let (Some(upper), Ok(())) = (upper, &outcome) {
+        open_trace_note(pci, 0x0a);
         upper_levels(lease, guard, &plan, &computed, upper);
+        open_trace_note(pci, 0x0b);
     }
     if let Some(bar1) = bar1 {
         *bar1 = Some(match outcome {
@@ -1159,6 +1161,7 @@ impl<'a> StageOwner<'a> {
     fn run_pre_init(&mut self) -> Result<ExecutedStatus, NvStatus> {
         let guard = self.guard.as_mut().ok_or(NvStatus::INVALID_LOCK_STATE)?;
         self.pci_token = guard.pci_token();
+        open_trace_note(self.pci_token, 0x07);
         // Original _nv000790rm pre-stage order:
         // 1. PTIMER InitLocked (line 649) so PTIMER ticks for Devinit delays.
         // 2. Cold-POST via VBIOS PMU Devinit (_nv000283rm, line 741) if 0x2240c bit 1 is clear.
@@ -1264,6 +1267,7 @@ impl<'a> StageOwner<'a> {
     #[inline(never)]
     fn run_init(&mut self) -> Result<ExecutedStatus, NvStatus> {
         let guard = self.guard.as_mut().ok_or(NvStatus::INVALID_LOCK_STATE)?;
+        open_trace_note(self.pci_token, 0x08);
         let outcome = match self.mc_reset_status {
             None | Some(Ok(NvStatus::OK)) => mc_load::load(
                 &mut McRegisters(guard),
@@ -1293,6 +1297,7 @@ impl<'a> StageOwner<'a> {
     fn run_load(&mut self) -> Result<ExecutedStatus, NvStatus> {
         let guard = self.guard.as_mut().ok_or(NvStatus::INVALID_LOCK_STATE)?;
         let pci = self.pci_token;
+        open_trace_note(pci, 0x09);
         let outcome = self.mc_load_status.unwrap_or(Err(NvStatus::NOT_SUPPORTED));
         // Levels 7 to 9 keep BAR2 bound until their own end, so levels 5 and
         // up run inside the BAR2 step (`upper_levels`); otherwise they follow it.

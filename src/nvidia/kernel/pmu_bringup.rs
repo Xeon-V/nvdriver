@@ -1484,6 +1484,11 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
     /// re-entering the field. `volt_init` selects this placement; the
     /// post-`wait_init` and post-FECS variants remain for comparison.
     fn init_done(&mut self, transport: &mut pmu_fbq::Transport) -> Result<(), NvStatus> {
+        // Stage markers 0x504d_0110..=0x504d_0116. The INIT-message dump owns
+        // 0x504d_0100 + word index (15 words), so this range stays clear.
+        self.parts
+            .notes
+            .note(0x504d_0110, u32::from(transport.is_ready()));
         #[cfg(not(nv_rs_edu_guest))]
         {
             let override_uv = unsafe { nv_rs_v100_p0_volt_uv() };
@@ -1502,6 +1507,7 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 // publishing its build identification yet; posting would
                 // time out and poison the transport.
                 const BUILD_MAGIC: u32 = 0xa7c6_6ad2;
+                self.parts.notes.note(0x504d_0111, override_uv);
                 let mut magic = self.init_build_magic();
                 let mut waited_us = 0u32;
                 while magic != BUILD_MAGIC && waited_us < 2_000_000 {
@@ -1524,9 +1530,11 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                     // `receive_init` still holds this transport while the
                     // callback runs: thread it through instead of fetching
                     // the same field again (see the `field!` invariant).
+                    self.parts.notes.note(0x504d_0112, 0);
                     runtime_pmu_power_bringup(self, transport);
                 }
                 let req_volt_uv = auto_volt_target_uv(self, override_uv);
+                self.parts.notes.note(0x504d_0113, req_volt_uv);
                 let saved_wait = *field!(self, wait_us_override);
                 let wait_us = unsafe { nv_rs_volt_wait_us() };
                 *field!(self, wait_us_override) =
@@ -1534,6 +1542,11 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 let late_set = unsafe { nv_rs_volt_set_late() };
                 let (raised, live, init_ok) =
                     runtime_pmu_volt_init_and_scale(self, transport, req_volt_uv, !late_set);
+                self.parts.notes.note(
+                    0x504d_0114,
+                    u32::from(raised) | (u32::from(init_ok) << 1),
+                );
+                self.parts.notes.note(0x504d_0115, live);
                 *field!(self, wait_us_override) = saved_wait;
                 *field!(self, volt_raised) = raised;
                 *field!(self, live_volt_uv) = live;
@@ -4691,6 +4704,9 @@ fn runtime_pmu_power_bringup(
     transport: &mut pmu_fbq::Transport,
 ) {
     let gpu_id = unsafe { nv_rs_pci_gpu_id(io.registers.pci_token()) };
+    io.parts
+        .notes
+        .note(0x504d_0116, u32::from(field!(io, pmu_vbios).is_some()));
     // Taken here, so the image is freed when this returns.
     let Some(captured) = field!(io, pmu_vbios).take() else {
         // Stage 1, code 8: VBIOS capture was skipped (e.g. PMU already running at init_locked)
