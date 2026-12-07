@@ -2,7 +2,14 @@
 """Stage-aware, fail-closed W34 verdict from a saved dmesg capture.
 
 Usage:
-    w34-verdict.py --stage {1,2,3} <dmesg-capture>
+    w34-verdict.py --stage {1,2,3,4} <dmesg-capture>
+
+Stage 4 is W-2a: the fixed shape gate posts the seven Perf/PMGR SETs and
+stops at the refused PWR_DEVICE; the VOLT groups run with the SET gate 0
+(`GV100 PMU VOLT ... set=0xffff`, `load=0x0`), and the SET RPC must be
+absent.  Copy-outs stay off (no shape).  A VOLT group failure shows as
+`load!=0` or a CMDSTEP (0x2d = the OBJVOLT gate); a halt/dead0007 fails as
+in every stage.
 
 `tools/w34-stage{1,2,3}-window.sh` each exercise one bring-up path through
 `tools/w24-args.sh`; this verdict returns 0 only when the capture proves the
@@ -49,6 +56,7 @@ STAGES = {
     1: {"request_uv": None, "clock_1380": False},
     2: {"request_uv": 768750, "clock_1380": False},
     3: {"request_uv": 781250, "clock_1380": True},
+    4: {"request_uv": 768750, "clock_1380": False},  # W-2a
 }
 
 
@@ -60,7 +68,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         description="Stage-aware fail-closed W34 dmesg verdict."
     )
-    parser.add_argument("--stage", type=int, choices=(1, 2, 3), required=True)
+    parser.add_argument("--stage", type=int, choices=(1, 2, 3, 4), required=True)
     parser.add_argument("capture", help="saved dmesg capture of the window")
     args = parser.parse_args(argv)
     stage = args.stage
@@ -163,27 +171,67 @@ def main(argv: list[str]) -> int:
           "missing " + ",".join(missing_steps) if missing_steps
           else f"all five steps present ({hexes(sorted(steps))})")
 
-    stage7 = [entry for entry in power if entry[0] == 7]
-    stage7_bad = [entry for entry in stage7 if (entry[1], entry[2], entry[3]) != (0, 0, 0)]
-    check(bool(stage7) and not stage7_bad,
-          "power stage-7 a=0x0 (zero commands posted)",
-          f"stage-7 lines a={[hex(entry[1]) for entry in stage7]}" if stage7
-          else "stage-7 summary missing")
     shape = [entry for entry in power if entry[0] == 2]
     check(any((entry[1], entry[2], entry[3]) == (0xFFFF, 0, 0) for entry in shape),
           "PWR_DEVICE shape refused by design (stage=2 a=0xffff)",
           f"stage-2 lines {[(hex(e[1]), hex(e[2]), hex(e[3])) for e in shape]}"
           if shape else "stage-2 summary missing")
-    posted = [entry for entry in power if entry[0] in (3, 4, 5)]
-    check(not posted,
-          "no group/copy-out activity (power stage 3-5 absent)",
-          "none" if not posted else f"unexpected {posted}")
 
     require_all(NOTE_INIT_DONE_ENTRY, 1, "init_done entry 504d0110=1")
 
-    if stage == 1:
+    if stage == 4:
+        # W-2a: the fixed shape gate posts the seven Perf/PMGR SETs and stops
+        # at the refused PWR_DEVICE (`emit`, #136); the VOLT groups run with
+        # the SET gate 0, so the VOLT line must show set=0xffff and load=0.
+        stage4 = [entry for entry in power if entry[0] == 4]
+        want = {(n, 0, 0x60) for n in range(1, 8)}
+        got = {(entry[1], entry[2], entry[3]) for entry in stage4}
+        check(got == want,
+              "seven Perf/PMGR SETs accepted (stage=4 a=1..7 b=0 c=0x60)",
+              f"stage-4 {sorted(got)}")
+        stage3 = [entry for entry in power if entry[0] == 3]
+        check(any((e[1], e[2], e[3]) == (8, 4, 0) for e in stage3),
+              "PWR_DEVICE refused by design (stage=3 a=8 b=4)",
+              f"stage-3 {[(hex(e[1]), hex(e[2]), hex(e[3])) for e in stage3]}"
+              if stage3 else "stage-3 line missing")
+        stage7 = [entry for entry in power if entry[0] == 7]
+        check(any((e[1], e[2], e[3]) == (7, 0, 0) for e in stage7),
+              "power done at seven groups (stage=7 a=7)",
+              f"stage-7 {[(hex(e[1]), hex(e[2]), hex(e[3])) for e in stage7]}"
+              if stage7 else "stage-7 summary missing")
+        copyout = [entry for entry in power if entry[0] == 5]
+        check(not copyout, "no copy-out activity (stage=5 absent)",
+              "none" if not copyout else f"unexpected {copyout}")
+        require_all(NOTE_SEED_GATE_UV, 768750, "seed-gate override 504d0111")
+        require_all(NOTE_POWER_POST, 0, "callback power marker 504d0112=0")
+        require_all(NOTE_VOLT_REQUEST, 768750, "VOLT request 504d0113")
+        require_all(NOTE_VOLT_RAISED, 2, "VOLT groups accepted (504d0114=2)")
+        check(bool(values(NOTE_VOLT_LIVE)), "VOLT live note present",
+              f"note {NOTE_VOLT_LIVE:08x}={hexes(values(NOTE_VOLT_LIVE))}")
+        raised = [entry for entry in volt_raise
+                  if entry[0] == 0 and entry[2] == 0xFFFF and entry[4] == 768750]
+        check(bool(raised) and not volt_skipped,
+              "VOLT groups ran, SET gated (set=0xffff, load=0x0, target 768750)",
+              f"volt lines {volt_raise}" + (" skipped" if volt_skipped else ""))
+        if not raised:
+            gated = re.search(
+                r"PMU CMDSTEP gpu=0x[0-9a-f]+ unit=0xe func=0x0 step=45 "
+                r"status=0x", text)
+            check(False, "OBJVOLT object gate blocked the group post"
+                  if gated else "VOLT group evidence missing",
+                  "CMDSTEP unit=0xe func=0x0 step=45" if gated
+                  else "no `GV100 PMU VOLT` line and no 0x2d gate")
+    elif stage == 1:
         # The callback gate is off: no seed-gate override, no power post from
         # init_done, no VOLT.  The fallback still posts the nine groups.
+        stage7 = [entry for entry in power if entry[0] == 7]
+        check(len(stage7) == 1 and (stage7[0][1], stage7[0][2], stage7[0][3]) == (0, 0, 0),
+              "power stage-7 a=0x0 (zero commands posted)",
+              f"stage-7 lines a={[hex(entry[1]) for entry in stage7]}"
+              if stage7 else "stage-7 summary missing")
+        posted = [entry for entry in power if entry[0] in (3, 4, 5)]
+        check(not posted, "no group activity (power stage 3-5 absent)",
+              "none" if not posted else f"unexpected {posted}")
         forbid(NOTE_SEED_GATE_UV, "no seed-gate marker 504d0111")
         forbid(NOTE_POWER_POST, "no callback power marker 504d0112")
         forbid(NOTE_VOLT_REQUEST, "no VOLT request 504d0113")
@@ -196,6 +244,14 @@ def main(argv: list[str]) -> int:
               "none" if not (volt_raise or volt_skipped)
               else f"raise={volt_raise} skipped={volt_skipped}")
     else:
+        stage7 = [entry for entry in power if entry[0] == 7]
+        check(len(stage7) == 1 and (stage7[0][1], stage7[0][2], stage7[0][3]) == (0, 0, 0),
+              "power stage-7 a=0x0 (zero commands posted)",
+              f"stage-7 lines a={[hex(entry[1]) for entry in stage7]}"
+              if stage7 else "stage-7 summary missing")
+        posted = [entry for entry in power if entry[0] in (3, 4, 5)]
+        check(not posted, "no group activity (power stage 3-5 absent)",
+              "none" if not posted else f"unexpected {posted}")
         request = int(STAGES[stage]["request_uv"])
         require_all(NOTE_SEED_GATE_UV, request, "seed-gate override 504d0111")
         require_all(NOTE_POWER_POST, 0, "callback power post 504d0112=0")
