@@ -172,6 +172,7 @@ unsafe extern "C" {
         length: u32,
     );
     fn nv_rs_v100_pmu_power() -> bool;
+    fn nv_rs_v100_volt_phase() -> u32;
     fn nv_rs_v100_pmu_groups() -> u32;
     fn nv_rs_v100_pmu_copyout() -> u32;
     fn nv_rs_pmu_power_log(gpu_id: u32, stage: u32, a: u32, b: u32, c: u32);
@@ -1508,15 +1509,24 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 // time out and poison the transport.
                 const BUILD_MAGIC: u32 = 0xa7c6_6ad2;
                 self.parts.notes.note(0x504d_0111, override_uv);
-                let mut magic = self.init_build_magic();
-                let mut waited_us = 0u32;
-                while magic != BUILD_MAGIC && waited_us < 2_000_000 {
-                    unsafe { nv_rs_os_busy_us(1_000) };
-                    waited_us += 1_000;
-                    magic = self.init_build_magic();
+                // Isolation knob for the stage-2 freeze: phase 1 returns
+                // before any super-surface read, phase 2 performs only the
+                // magic read. 0 keeps the full block. One cold boot per
+                // phase localizes the hang without guessing.
+                let phase = unsafe { nv_rs_v100_volt_phase() };
+                if phase == 1 {
+                    let _ = transport;
+                    return Ok(());
                 }
-                self.parts.notes.note(0x504d_00b6, waited_us);
+                // The OEM checks the magic once (`_nv052268rm` compares
+                // 0x10610 and latches in gpu+0xd64); it does not poll.
+                let magic = self.init_build_magic();
+                self.parts.notes.note(0x504d_00b6, 0);
                 self.parts.notes.note(0x504d_00b7, magic);
+                if phase == 2 {
+                    let _ = transport;
+                    return Ok(());
+                }
                 if magic != BUILD_MAGIC {
                     let _ = transport;
                     return Ok(());

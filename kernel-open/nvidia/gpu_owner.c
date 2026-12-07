@@ -530,6 +530,16 @@ static bool v100_pmu_power = false;
 module_param(v100_pmu_power, bool, 0444);
 MODULE_PARM_DESC(v100_pmu_power, "GV100: force PMU PERF/PMGR groups from VBIOS for live board power even when INA3221 is present (#136/#484; automatic fallback when INA3221 is absent)");
 bool nv_rs_v100_pmu_power(void) { return v100_pmu_power; }
+
+/* OBJVOLT/INIT isolation: the stage-2 window hard-freezes inside the
+ * init_done gate. 0 runs the full block; 1 returns right after the gate is
+ * accepted (before any super-surface read); 2 also performs the build-magic
+ * read (the 0x10610 surface read) and returns before the power/VOLT work.
+ * One cold boot per phase localizes the freeze without guessing. */
+static unsigned int v100_volt_phase = 0;
+module_param(v100_volt_phase, uint, 0444);
+MODULE_PARM_DESC(v100_volt_phase, "GV100 OBJVOLT INIT-callback phase: 0 full, 1 stop after gate entry, 2 stop after the build-magic read");
+u32 nv_rs_v100_volt_phase(void) { return v100_volt_phase; }
 /* #136 follow-up: how many of the nine VBIOS-built groups to post. 1..9.
  * Values below 9 stop before PWR_DEVICE/POLICY and skip the power copy-out;
  * used to give the VOLT path the VFE/PMGR prerequisite on boards whose
