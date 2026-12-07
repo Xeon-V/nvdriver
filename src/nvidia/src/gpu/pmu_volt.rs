@@ -465,14 +465,22 @@ pub fn write_volt_policy_grp_hdr(
 /// Stock surface (issue #136 read-back): super.type 4 at `+0`, `0xc8` at
 /// `+0x08` and 50000 at `+0x10`; the single rail index is 0. Type 4 is
 /// the value the PMU's per-entry dispatch accepts.
-pub fn write_volt_policy_single_rail_entry(buf: &mut [u8; VOLT_POLICY_ENTRY_BYTES], _rail_idx: u8) {
+///
+/// The 50000 uV at +0x10 is the stock single-rail policy step, derived from
+/// the VBIOS base voltage (`base_uv / 6` = 300000/6 = 50000 uV on this board).
+/// The 0xc8 at +0x08 is a stock constant with no known VBIOS mapping.
+pub fn write_volt_policy_single_rail_entry(
+    buf: &mut [u8; VOLT_POLICY_ENTRY_BYTES],
+    config: &VbiosVoltConfig,
+) {
     let zero = core::hint::black_box(0u8);
     for b in buf.iter_mut() {
         *b = core::hint::black_box(zero);
     }
     buf[0x00] = 0x04;
     buf[0x08] = 0xc8;
-    let value = 50_000u16.to_le_bytes();
+    let step = config.base_uv / 6;
+    let value = step.to_le_bytes();
     buf[0x10] = value[0];
     buf[0x11] = value[1];
 }
