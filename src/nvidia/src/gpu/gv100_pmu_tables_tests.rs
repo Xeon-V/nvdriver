@@ -45,6 +45,19 @@ fn matches_reference_stock_surface_when_fixture_present() {
             .filter(|(a, b)| a != b)
             .count();
         std::println!("class {:02x}: {} bytes differ of {}", g.class, d, buf.len());
+        if d > 0 {
+            let mut shown = 0;
+            for (i, (a, b)) in buf
+                .iter()
+                .zip(&surf[g.surface as usize..g.surface as usize + buf.len()])
+                .enumerate()
+            {
+                if a != b && shown < 40 {
+                    std::println!("    +0x{:04x} built {:02x} stock {:02x}", i, a, b);
+                    shown += 1;
+                }
+            }
+        }
         differ += d;
     }
     assert_eq!(differ, UNRESOLVED_BYTES);
@@ -551,4 +564,59 @@ fn group_headers_match_the_fresh_stock_init_capture() {
     for (group, header) in GROUPS.iter().zip(want) {
         assert_eq!(group.header, header, "class {:#x}", group.class);
     }
+}
+
+/// Diagnostic for the seed=0 window path: the groups that this card's VBIOS can
+/// build must be byte-identical to the stock super-surface. Groups `emit`
+/// refuses (PWR_DEVICE with several derived devices, #136) are reported and
+/// skipped rather than failed: the window posts `v100_pmu_groups=7` for that
+/// reason.
+#[test]
+#[ignore = "diagnostic: needs the local PROM + post-INIT stock surface"]
+fn constructed_groups_match_the_reference_stock_surface_when_fixture_present() {
+    let (Ok(rom), Ok(surf)) = (
+        std::env::var("NV_RS_V100_VBIOS"),
+        std::env::var("NV_RS_V100_SURF"),
+    ) else {
+        return;
+    };
+    let rom = std::fs::read(rom).unwrap();
+    let surf = std::fs::read(surf).unwrap();
+    let bit = (0..rom.len() - 4)
+        .find(|&i| &rom[i..i + 4] == b"BIT\0")
+        .unwrap() as u32
+        - 2;
+    let vb = Vbios::new(&rom, bit, 0xe400, 0x1fc00 - 0xe400).expect("BIT 'P' found");
+    let mut built = 0;
+    let mut differ = 0;
+    for (i, g) in GROUPS.iter().enumerate() {
+        let mut buf = std::vec![0u8; g.region as usize];
+        if emit(&vb, i, &mut |at, byte| buf[at as usize] = byte).is_none() {
+            std::println!("class {:02x}: refused by the VBIOS shape (skipped)", g.class);
+            continue;
+        }
+        built += 1;
+        let d = buf
+            .iter()
+            .zip(&surf[g.surface as usize..g.surface as usize + buf.len()])
+            .filter(|(a, b)| a != b)
+            .count();
+        std::println!("class {:02x}: {} bytes differ of {}", g.class, d, buf.len());
+        if d > 0 {
+            let mut shown = 0;
+            for (i, (a, b)) in buf
+                .iter()
+                .zip(&surf[g.surface as usize..g.surface as usize + buf.len()])
+                .enumerate()
+            {
+                if a != b && shown < 40 {
+                    std::println!("    +0x{:04x} built {:02x} stock {:02x}", i, a, b);
+                    shown += 1;
+                }
+            }
+        }
+        differ += d;
+    }
+    std::println!("constructed groups: {built}/{}", GROUPS.len());
+    assert_eq!(differ, 0, "constructed groups must be byte-identical to stock");
 }
