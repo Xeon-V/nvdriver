@@ -1,18 +1,15 @@
 #!/bin/sh
-# W34 stage 3: seed=0 + PMU power + VOLT groups/init (the W33 corner,
-# re-run on the fixed transport).
+# W34 stage 3: the 184/1380 gate — rail 781,250 uV, NDIV 184.
 #
-# Third staged re-run after the W33 freeze (fix 546f1b7e, tracing
-# 50eeddd3).  This is the first execution of the init_done power path
-# after the transport-aliasing fix: the gate needs seed=0 + volt_groups +
-# volt_init, then v100_pmu_power posts the nine Perf/PMGR groups and the
-# VOLT device/rail/policy + LOAD follow on the same callback transport.
-# Stage notes 0x504d_0110..0116 and open trace 0x07..0x0b are all live.
+# Only after stage 2 is clean and after a fresh PSU cold cycle with the owner
+# present.  Rail before clocks: P0_VOLT_UV=781250 is on the 6.25 mV grid and
+# below the compiled MAX_SAFE_VOLT_UV (1,050,000); NDIV=184 is the stock
+# loaded point.  The V/F table's operator ceiling is 1,068,750 uV, so 781,250
+# is 287,500 uV below it.
 #
-# Run ONLY after stage 2 is clean and after a full PSU cold cycle with the
-# owner present; the run leaves GPU1 unbound (and may leave dead0007) so it
-# needs another cold boot.  Any freeze: external reset, no warm reboot, no
-# stock rebind.
+# Expected: VOLT request 781250, live ~781250, NDIV 184 / 1380 MHz; stop on
+# Xid/AER/SBE/DBE, a freeze, or dead0007.  External reset only; the run
+# leaves GPU1 unbound.
 set -u
 export SSMD_PROBE=0
 export INIT_TOLERANT=1
@@ -26,9 +23,11 @@ export OPEN_TRACE=1
 export PMU_POWER=1
 export VOLT_GROUPS=1
 export VOLT_INIT=1
-export P0_VOLT_UV=768750
+export P0_VOLT_UV=781250
 export INIT_GROUPS=0
 export VOLT_EARLY=0
 export VOLT_SET_LATE=0
 export VOLT_AUTO=0
+export NDIVS=184
+export NDIV=184
 exec sh /home/master/nvdriver-voyager/tools/w26-window.sh

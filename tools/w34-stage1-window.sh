@@ -1,19 +1,24 @@
 #!/bin/sh
-# W34 stage 1: seed=0 with every port post OFF.
+# W34 stage 1: seed=0 with the callback port gate OFF.
 #
-# First staged re-run after the W33 freeze (fix 546f1b7e, tracing 50eeddd3).
-# It exercises only the seed=0 PMU boot/INIT path: no PMU power posts, no
-# VOLT groups, no VOLT init.  open_trace=1 enables the open-path steps
-# (0x4c4700f0 0x07..0x0b); the init_done entry note (0x504d_0110) is
-# unconditional.  The 0x504d_0111..0116 stage notes need the port gate
-# (seed=0 + volt_groups + volt_init) and intentionally stay off here.
+# First staged re-run after the W33 freeze (fixes 546f1b7e + c058dc5d,
+# tracing 50eeddd3).
+# The init_done gate needs volt_groups + volt_init + P0_VOLT_UV, so it stays
+# off here: no callback power posts and no VOLT.  This card has no baseboard
+# INA3221 (runtime_ina3221_init logs `poll=0xdead`), so the post-wait
+# fallback still calls runtime_pmu_power_bringup and posts the nine VBIOS
+# Perf/PMGR groups with PMU_COPYOUT=0.  That fallback path completed 9/9
+# groups on 2026-12-03, so it is the low-risk control; stage 1 isolates the
+# seed=0 boot/load/INIT path from the callback transport.
 #
-# The post-wait power fallback still runs only when the board has no
-# INA3221 (it does); that condition predates the port and is unchanged.
+# Expected: open trace 0x07..0x0b; note 0x504d_0110; note 0x504d_0116 from
+# the fallback; no 0x504d_0111..0115; `GV100 PMU power stage=7 a=0x9` and no
+# stage-6 halt (the PWR_DEVICE copy-out stays off).  Any freeze/Xid/AER:
+# external reset, no warm reboot, no stock rebind.
 #
 # Run ONLY after a full PSU cold cycle with the owner present; the run
 # leaves GPU1 unbound (and may leave dead0007) so it needs another cold
-# boot.  Any freeze: external reset, no warm reboot, no stock rebind.
+# boot.
 set -u
 export SSMD_PROBE=0
 export INIT_TOLERANT=1
