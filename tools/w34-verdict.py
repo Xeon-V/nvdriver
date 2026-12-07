@@ -14,8 +14,12 @@ stage ran exactly as specified.  It is fail-closed:
     or an AER line) fails the verdict even when the later evidence is clean;
   * every expected marker must be present with its exact value: the
     open-trace steps 0x07..0x0b, the 504d_0110..0116 branch notes, the
-    power stage-7 `a=0x9` summary, the stage 2/3 VOLT request/live/raised/
-    init notes and the stage-3 1380 MHz boost.
+    pinned PWR_DEVICE refusal (`stage=2 a=0xffff`, `stage=7 a=0x0` — this
+    PCIe board's multi-type-2 table is refused by design, #526), the stage
+    2/3 VOLT request/live/raised/init notes and the stage-3 1380 MHz boost.
+  * any group/copy-out activity (`GV100 PMU power` stage 3/4/5) fails: the
+    pinned build posts no power commands on this board, so new activity is
+    a behavior change that must update this verdict deliberately.
 
 Exit status: 0 pass, 1 verdict failure, 2 usage/capture error.
 """
@@ -38,7 +42,9 @@ NOTE_VBIOS_PRESENT = 0x504D_0116
 
 # Stage invariants.  `request_uv` is the `v100_p0_volt_uv` target the wrapper
 # pins: the 504d_0113 marker and the `GV100 PMU VOLT` line must both show it.
-# Stage 3 adds the 184/1380 clock gate.
+# Every stage expects the pinned power-path refusal (`stage=2 a=0xffff`; this
+# board's multi-type-2 PWR_DEVICE table is refused by design, #526) and zero
+# power commands (`stage=7 a=0x0`).  Stage 3 adds the 184/1380 clock gate.
 STAGES = {
     1: {"request_uv": None, "clock_1380": False},
     2: {"request_uv": 768750, "clock_1380": False},
@@ -158,10 +164,20 @@ def main(argv: list[str]) -> int:
           else f"all five steps present ({hexes(sorted(steps))})")
 
     stage7 = [entry for entry in power if entry[0] == 7]
-    stage7_bad = [entry for entry in stage7 if entry[1] != 9]
-    check(bool(stage7) and not stage7_bad, "power stage-7 a=0x9",
+    stage7_bad = [entry for entry in stage7 if (entry[1], entry[2], entry[3]) != (0, 0, 0)]
+    check(bool(stage7) and not stage7_bad,
+          "power stage-7 a=0x0 (zero commands posted)",
           f"stage-7 lines a={[hex(entry[1]) for entry in stage7]}" if stage7
           else "stage-7 summary missing")
+    shape = [entry for entry in power if entry[0] == 2]
+    check(any((entry[1], entry[2], entry[3]) == (0xFFFF, 0, 0) for entry in shape),
+          "PWR_DEVICE shape refused by design (stage=2 a=0xffff)",
+          f"stage-2 lines {[(hex(e[1]), hex(e[2]), hex(e[3])) for e in shape]}"
+          if shape else "stage-2 summary missing")
+    posted = [entry for entry in power if entry[0] in (3, 4, 5)]
+    check(not posted,
+          "no group/copy-out activity (power stage 3-5 absent)",
+          "none" if not posted else f"unexpected {posted}")
 
     require_all(NOTE_INIT_DONE_ENTRY, 1, "init_done entry 504d0110=1")
 

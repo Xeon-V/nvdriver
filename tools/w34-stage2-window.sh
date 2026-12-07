@@ -3,12 +3,14 @@
 #
 # The init_done gate is not reachable with v100_pmu_power=1 alone: it also
 # requires P0_VOLT_UV != 0, volt_groups and volt_init.  This is therefore the
-# first re-execution of the W33 corner on the fixed transport: the callback
-# posts the nine Perf/PMGR groups, then the three VOLT groups and LOAD.
+# first re-execution of the W33 corner on the fixed transport.  The callback
+# power post refuses this board's multi-type-2 PWR_DEVICE table (#526) --
+# `stage=2 a=0xffff`, `stage=7 a=0x0`, zero PMU commands, no halt -- and the
+# three VOLT groups and LOAD then run on the same callback transport.
 #
-# Expected: notes 0x504d_0111..0115, `GV100 PMU power stage=7 a=0x9`, VOLT
-# request 768750, no halt dump.  Any freeze/Xid/AER: external reset, no warm
-# reboot, no stock rebind.
+# Expected: notes 0x504d_0111..0115, power `stage=2 a=0xffff` + `stage=7
+# a=0x0` with no stage 3-6, VOLT request 768750, no halt dump.  Any
+# freeze/Xid/AER: external reset, no warm reboot, no stock rebind.
 #
 # Run ONLY after stage 1 is clean and after a full PSU cold cycle with the
 # owner present; the run leaves GPU1 unbound (and may leave dead0007) so it

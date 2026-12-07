@@ -146,10 +146,12 @@ def open_trace_notes() -> str:
 
 
 def power_lines() -> str:
+    # The pinned build refuses this board's multi-type-2 PWR_DEVICE table
+    # (#526): the shape lookup fails before any command, so stage 2 logs
+    # a=0xffff and stage 7 logs zero commands.  No stage 3/4/5 follows.
     return (
-        "[ 1.1] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=2 a=0x83ff b=0x7 c=0x0\n"
-        "[ 1.2] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=4 a=0x1 b=0x0 c=0x60\n"
-        "[ 1.9] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=7 a=0x9 b=0x0 c=0x0\n"
+        "[ 1.1] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=2 a=0xffff b=0x0 c=0x0\n"
+        "[ 1.9] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=7 a=0x0 b=0x0 c=0x0\n"
     )
 
 
@@ -259,8 +261,17 @@ class TestW34VerdictParser(unittest.TestCase):
 
     def test_missing_power_stage7_fails(self) -> None:
         no_summary = GOOD_STAGE2.replace(power_lines(), power_lines().replace(
-            "[ 1.9] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=7 a=0x9 b=0x0 c=0x0\n", ""))
+            "[ 1.9] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=7 a=0x0 b=0x0 c=0x0\n", ""))
         self.assert_fail(2, no_summary, "stage-7")
+
+    def test_missing_shape_refusal_fails(self) -> None:
+        no_shape = GOOD_STAGE2.replace(power_lines(), power_lines().replace(
+            "[ 1.1] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=2 a=0xffff b=0x0 c=0x0\n", ""))
+        self.assert_fail(2, no_shape, "stage=2")
+
+    def test_group_activity_fails_the_pinned_verdict(self) -> None:
+        extra = GOOD_STAGE2 + "[ 1.2] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=4 a=0x1 b=0x0 c=0x60\n"
+        self.assert_fail(2, extra, "stage 3-5")
 
     def test_power_stage6_with_clean_tail_still_fails(self) -> None:
         # The halt is early; the rest of the capture is the clean golden set.
@@ -330,7 +341,7 @@ W26_ALLOWED_COMMANDS = {
 
 DMESG_FIXTURE = (
     "[ 1.0] nvidia_rs 0000:03:00.0: bringup note 535600e5 80000056\n"
-    "[ 2.0] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=7 a=0x9 b=0x0 c=0x0\n"
+    "[ 2.0] nvidia_rs: GV100 PMU power gpu=0x00000300 stage=7 a=0x0 b=0x0 c=0x0\n"
 )
 
 

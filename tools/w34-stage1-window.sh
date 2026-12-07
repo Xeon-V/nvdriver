@@ -6,15 +6,16 @@
 # The init_done gate needs volt_groups + volt_init + P0_VOLT_UV, so it stays
 # off here: no callback power posts and no VOLT.  This card has no baseboard
 # INA3221 (runtime_ina3221_init logs `poll=0xdead`), so the post-wait
-# fallback still calls runtime_pmu_power_bringup and posts the nine VBIOS
-# Perf/PMGR groups with PMU_COPYOUT=0.  That fallback path completed 9/9
-# groups on 2026-12-03, so it is the low-risk control; stage 1 isolates the
-# seed=0 boot/load/INIT path from the callback transport.
+# fallback still calls runtime_pmu_power_bringup -- but the pinned build
+# refuses this board's multi-type-2 PWR_DEVICE table (#526), so the sequence
+# logs `stage=2 a=0xffff` and `stage=7 a=0x0` and posts nothing.  Stage 1
+# therefore isolates the seed=0 boot/load/INIT path and the refusal, not the
+# group writers (which this board cannot post).
 #
-# Expected: open trace 0x07..0x0b; note 0x504d_0110; note 0x504d_0116 from
-# the fallback; no 0x504d_0111..0115; `GV100 PMU power stage=7 a=0x9` and no
-# stage-6 halt (the PWR_DEVICE copy-out stays off).  Any freeze/Xid/AER:
-# external reset, no warm reboot, no stock rebind.
+# Expected: open trace 0x07..0x0b; note 0x504d_0110; note 0x504d_0116;
+# power `stage=2 a=0xffff` and `stage=7 a=0x0`; no power stage 3-6; no
+# 0x504d_0111..0115; no VOLT line.  Any freeze/Xid/AER: external reset, no
+# warm reboot, no stock rebind.
 #
 # Run ONLY after a full PSU cold cycle with the owner present; the run
 # leaves GPU1 unbound (and may leave dead0007) so it needs another cold
