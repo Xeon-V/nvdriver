@@ -321,3 +321,58 @@ Done today:
   not source edits; keep them out of integration commits and preserve them.
 - Hardware blocker unchanged: an owner-present fresh PSU cold cycle and
   a separate hardware window are required; no live gate will run here.
+- W33 stage/docs commits: `e20b8484`, `90336561`; recovery branch
+  `voyager/pre-upstream-w33-20261207` at `90336561`. Eight generated-report
+  diffs retained in stash `75c24ccb3e4f6856ad99642622811a982b3bfb23`;
+  archive `/tmp/opencode/w33-premerge-artifacts-20261207.tar.gz` also
+  includes the two untracked VFIO traces (worktree traces untouched).
+- Fetched upstream head `dd923181d30964575354104fcf085561f4988665`;
+  37 incoming commits, 146 changed files, largely GSP/ABI/display and
+  Pascal support. No W33 PMU source/script changes. One textual conflict
+  in `GpuFacts::new`: preserve the SXM2 constructor exception and use
+  upstream's board-aware fallback (V100 PCIe stays 250 W).
+- Reproduced incoming-test mismatch: initial merged `cargo build --lib`
+  passed, `cargo test --lib` had **2011 passed / 1 failed** across the
+  ABI/core libraries. The new P100 test's generic fallback assumed
+  upstream 300 W, but Voyager's committed default is 250 W. Production
+  limits unchanged; primary P100 checks retained, fallback expectations
+  made explicit for this fork, and a V100 PCIe/SXM2 ID regression test
+  added. Initial evidence: `/tmp/opencode/merge-dd923181-test-lib-initial.log`.
+- Final `cargo build --lib` rc=0; focused power tests **20 passed / 0
+  failed**; `cargo test --lib` **2013 passed / 0 failed / 157 ignored**
+  (2 ABI + 2011 core), using Rust 1.100.0 / the project toolchain.
+  Evidence `/tmp/opencode/merge-dd923181-{build-lib-final,policy-tests,test-lib-final}.log`.
+- Supplemental upstream-tool checks PASS: 3 PTX-retargeting/build tests
+  (no CUDA execution), 6 bind-argument/firmware-extractor temp-fixture
+  tests, and `python3 tools/driver_profile.py generate --check` rc=0.
+  Generated profile check is read-only; no system package, toolkit or
+  driver was installed.
+- **Final integration gate:** `bash tools/validate_all.sh --offline`
+  completed **rc=0, 36 PASS + 4 SKIP + 0 FAIL**, workspace **2030
+  passed / 0 failed**. The extra PASS versus the old 35 is upstream's
+  `gsp_firmware_store` step (108 cases run, 2 privilege-only skips).
+  Module build/audit/native-codegen, GP106 original-instruction oracles,
+  QEMU EDU guest and IOMMU guest, and result gate all PASS. Missing
+  native-compute/GSP-620 headers and strict-ledger stock binary are the
+  three environmental gate skips; live is deliberately skipped.
+- Module SHA256
+  `3407ad73bad7643d8a6637d3439f179d02a225695d9fbca1b7a825d9bdbd9eee`;
+  EDU `e3eaa7654bb6b9df6ba1bbfdbb2972c7c4d2a22ae72b81b9e16121476e7d1299`.
+  Kernel module gate PASS, **IBT enforced, stack 1016**, no unsupported
+  GOT relocations, no Rust memory-intrinsic calls or SIMD/x87.
+  Log `/tmp/opencode/validate-offline-merge-dd923181-complete.log`.
+- The first combined background command had a 120-second runner limit
+  and was terminated after fmt/clippy; it is **not** a gate PASS. Confirmed
+  no surviving validation process, then reran the entire gate with a
+  1,200,000 ms foreground limit. The final rc=0 above is that complete run.
+- Existing/merged build warnings remain (Rust harden-sls feature warnings,
+  unused kernel items/prototype warnings, GCC build-version mismatch,
+  long objtool names). No gate bypass or warning-policy change was made.
+- Preservation rechecked: W33 PMU and stage scripts identical to recovery
+  branch, all 10 archived files SHA256-match the pre-merge manifest, both
+  worktree VFIO traces unchanged. Generated JSON/serial logs remain
+  unstaged; original tracked report versions remain recoverable from the
+  retained stash. Integration is local only; no push or PR merge.
+- **Remaining blocker:** hardware/live validation and 1380 MHz are still
+  unverified, require the owner plus a fresh PSU cold cycle, and are not
+  part of this completed offline integration. PR #534 remains draft.
