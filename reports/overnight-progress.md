@@ -500,3 +500,31 @@ rc=0, no halt, no Xid/AER, `dead0007=0`, GPU1 left unbound.
   VOLT/boost phase; stage 2 is the next experiment.
 - Evidence: `w26-window-20261207-135543.log`,
   `w26-dmesg-20261207-135543.log`, `w24-20261207-135544.log`.
+
+## 2026-12-07 (5) — stage 2 froze; GitHub + external research
+
+- **Stage 2 hard-froze the machine** ~3 s into the first open (14:19:19
+  insmod → boot ends 14:19:21; cold boot 14:21:40): same signature as W33,
+  no oops, journald lost the tail, `dead0007=0` after reset. Stage 1 (same
+  module, gate closed) ran clean, so the freeze is inside the `init_done`
+  VOLT block. Full record: `W33-RESULT-20261207.md`, `high_risk_log.md`
+  item 27.
+- **GitHub:** master `900e2cf1` (8 commits after our merge base); PR #534
+  unchanged (draft, `dirty`, head `ce0b5dba`); #136/#405/#526 closed (and
+  #526's author notes #534 carries the same change and rebases trivially);
+  #353/#543/#428 open, #428 transport recovery owned by Scottcjn. Posted
+  the stage-1/2 evidence and attribution correction:
+  https://github.com/nvdriver/nvdriver/issues/543#issuecomment-7485169398
+  and https://github.com/nvdriver/nvdriver/issues/353#issuecomment-7485175544.
+- **Research:** the Nouveau status page's "signed firmware" statement is
+  about Nouveau lacking NVIDIA's signed image (this fork boots it); a 2019
+  nouveau therm commit ("don't attempt fan control where PMU is already
+  managing it") corroborates PMU fan ownership, and the fan guard covers
+  us. The SXM2 fork's `GV100_PMU_VF.md` (build 9) documents the working
+  method: per-card seed of the original's 22 group windows + the original's
+  31-command START, then PERF 0x0e + CLK class-5 curve at runtime; omitting
+  PERF 0x0d makes the PMU exit in the 0x0e handler (PC `0x1bdc9`).
+- **Decision:** the direct group post from `init_done` is not the OEM order
+  and is now proven to hang this card; stage 2/3 stay parked. Next is the
+  seed/START replay (already in the branch) plus `_nv051847rm` steps 3-4 and
+  freeze-proof disk tracing.
