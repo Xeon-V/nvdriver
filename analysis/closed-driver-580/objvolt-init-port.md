@@ -994,6 +994,13 @@ a scan; the constant stays until that REA lands.
 Tests: `the_board_vf_entry_matches_the_real_rom` and
 `the_p20_volt_table_is_not_the_vf_source` (gated on `NV_RS_VBIOS_ROM`).
 
+Same caveat for the inert `init_groups=1` writer path: the ad-hoc entry
+writers in `runtime_pmu_init_groups` (`pmu_bringup.rs:4858-4994`) also scan
+`locate_p27_table` for the PWR_EQUATION group and share the `0x7c0c`
+selection problem. All staged windows set `init_groups=0` and post through
+`gv100_pmu_tables::emit`/`pmu_write_group`, so it is not a window risk; do
+not enable it before its own REA.
+
 ## W33 hardware result — 2026-12-07
 
 The first hardware run of this port (seed=0, `pmu_power=1`, `volt_groups=1`,

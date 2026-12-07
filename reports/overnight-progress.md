@@ -400,5 +400,14 @@ Done today:
   fails at `gv100_pmu_tables_tests.rs:500` (`p_fan_mgmt_table()` → None).
   The standard gate never exports the variable; the module and test have no
   merge diff and are untouched by `cf2fe04`.
+- **Parked finding 2 (inert path, needs its own REA):**
+  `runtime_pmu_init_groups`' ad-hoc entry writers (`pmu_bringup.rs:4858-4994`,
+  only reachable with `INIT_GROUPS=1`, which every staged window sets to 0)
+  use `vbios_tables::locate_p27_table` for the PWR_EQUATION group — the same
+  scan that picks the implausible `0x7c0c` table on the real image. The
+  staged path posts the nine groups through `gv100_pmu_tables::emit` /
+  `pmu_write_group` instead, so this is not a window risk; it must not be
+  enabled (init_groups=1) until the P[27] slot chain and the PMGR entry
+  layouts are REA'd.
 - Staged windows still need the owner + a fresh PSU cold cycle; no hardware
   was touched for any of the above.
