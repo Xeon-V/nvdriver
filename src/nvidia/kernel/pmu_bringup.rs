@@ -69,7 +69,8 @@ use nv_rs_core::{
         firmware_unpack::{self, Workspace},
         gr_fecs_start as fecs, gr_level, intr_table, level_guard, nvdec_hs_inputs as constructed,
         nvdec_hs_run as flcn, pmgr_i2c, pmu_bar2, pmu_events, pmu_fbq, pmu_irq_service, pmu_level,
-        pmu_init_groups, pmu_ls_start, pmu_objvolt, pmu_pmgr, pmu_surface_size, pmu_unload,
+        pmu_init_groups, pmu_ls_start, pmu_objvolt, pmu_pmgr, pmu_post_init, pmu_surface_size,
+        pmu_unload,
         pmu_volt,
         registers::RegisterIo,
         vbios_tables,
@@ -1537,19 +1538,15 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                     let _ = transport;
                     return Ok(());
                 }
-                // Review #534 (critical): the callback must not post client
-                // RPCs before the OEM INIT setup (queue owners, timer
-                // config, sw-managed area, build record) exists. That setup
-                // is not implemented on the GV100 path and the gate-open
-                // run hard-froze the host twice, so the post path is
-                // fail-closed. `volt_unsafe_init_post` is the supervised
-                // isolation escape hatch and is documented unsafe.
-                if !unsafe { nv_rs_volt_unsafe_init_post() } {
-                    self.parts.notes.note(0x504d_0117, 0);
-                    *field!(self, volt_attempted) = true;
-                    let _ = transport;
-                    return Ok(());
-                }
+                // I6: `volt_unsafe_init_post` controls only the VOLT SET
+                // RPC. The OEM INIT setup now runs through
+                // `pmu_post_init::Boot` (metadata, timer, queue owners,
+                // Falcon) before this callback posts, so the group posts and
+                // `VOLT_LOAD` always run; the SET stays supervised until
+                // W-2b proves it. The late post-FECS placement keeps its own
+                // SET suppression.
+                let unsafe_init_post = unsafe { nv_rs_volt_unsafe_init_post() };
+                self.parts.notes.note(0x504d_0117, u32::from(unsafe_init_post));
                 // OEM order: the nine Perf/PMGR groups (INIT commands 1-9)
                 // precede the three VOLT groups. `v100_pmu_power` builds them
                 // from this card's VBIOS; post them before VOLT so the PMU's
@@ -1569,8 +1566,12 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 *field!(self, wait_us_override) =
                     if wait_us != 0 { Some(wait_us) } else { None };
                 let late_set = unsafe { nv_rs_volt_set_late() };
-                let (raised, live, init_ok) =
-                    runtime_pmu_volt_init_and_scale(self, transport, req_volt_uv, !late_set);
+                let (raised, live, init_ok) = runtime_pmu_volt_init_and_scale(
+                    self,
+                    transport,
+                    req_volt_uv,
+                    pmu_post_init::init_apply_set(late_set, unsafe_init_post),
+                );
                 self.parts.notes.note(
                     0x504d_0114,
                     u32::from(raised) | (u32::from(init_ok) << 1),

@@ -152,3 +152,17 @@ fn compare_original_pmu_post_init() {
     }
     assert_eq!(cases, 36);
 }
+
+/// I6: the INIT-time gate suppresses only the VOLT SET RPC. The group posts
+/// and VOLT_LOAD run before the `apply_set` branch in
+/// `runtime_pmu_volt_init_and_scale`; this helper decides the branch.
+#[test]
+fn volt_gate_blocks_only_set_rpc() {
+    // Gate 0: the SET is suppressed; the groups are not parameterized.
+    assert!(!init_apply_set(false, false));
+    // Gate 1: the SET is applied.
+    assert!(init_apply_set(false, true));
+    // The late placement never applies the SET.
+    assert!(!init_apply_set(true, true));
+    assert!(!init_apply_set(true, false));
+}

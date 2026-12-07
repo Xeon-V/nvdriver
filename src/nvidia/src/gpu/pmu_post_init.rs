@@ -134,6 +134,14 @@ impl Boot {
     }
 }
 
+/// I6: the INIT-time `volt_unsafe_init_post` gate controls only the VOLT SET
+/// RPC. The group posts and `VOLT_LOAD` always run with the gate off; only
+/// the SET is suppressed. `late_set` (the post-FECS placement) suppresses the
+/// SET independently.
+pub const fn init_apply_set(late_set: bool, unsafe_init_post: bool) -> bool {
+    !late_set && unsafe_init_post
+}
+
 #[cfg(test)]
 #[path = "pmu_post_init_tests.rs"]
 mod tests;

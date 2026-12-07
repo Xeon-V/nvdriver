@@ -592,7 +592,10 @@ fn constructed_groups_match_the_reference_stock_surface_when_fixture_present() {
     for (i, g) in GROUPS.iter().enumerate() {
         let mut buf = std::vec![0u8; g.region as usize];
         if emit(&vb, i, &mut |at, byte| buf[at as usize] = byte).is_none() {
-            std::println!("class {:02x}: refused by the VBIOS shape (skipped)", g.class);
+            std::println!(
+                "class {:02x}: refused by the VBIOS shape (skipped)",
+                g.class
+            );
             continue;
         }
         built += 1;
@@ -618,5 +621,8 @@ fn constructed_groups_match_the_reference_stock_surface_when_fixture_present() {
         differ += d;
     }
     std::println!("constructed groups: {built}/{}", GROUPS.len());
-    assert_eq!(differ, 0, "constructed groups must be byte-identical to stock");
+    assert_eq!(
+        differ, 0,
+        "constructed groups must be byte-identical to stock"
+    );
 }

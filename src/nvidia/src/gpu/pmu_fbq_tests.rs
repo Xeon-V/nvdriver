@@ -1,5 +1,6 @@
 extern crate std;
 use super::*;
+use crate::gpu::pmu_post_init::Services;
 use crate::gpu::wpr_blob::tests::sha256;
 use std::{collections::BTreeMap, format, string::String, string::ToString, vec, vec::Vec};
 
@@ -17,6 +18,12 @@ struct Model {
     checks: Vec<u32>,
     replies: Vec<Reply>,
     passes: u32,
+    /// The transport's ready flag as seen by `init_done` (G1 ordering).
+    ready_at_init: Option<bool>,
+    /// Fail the INIT ACK write (G1 fail-closed test).
+    fail_ack: bool,
+    /// Fail the first metadata read (G1 fail-closed test).
+    fail_build: bool,
 }
 
 impl Model {
@@ -28,6 +35,9 @@ impl Model {
             checks: Vec::new(),
             replies: Vec::new(),
             passes: 0,
+            ready_at_init: None,
+            fail_ack: false,
+            fail_build: false,
         }
     }
 
@@ -87,12 +97,18 @@ impl Io for Model {
     }
 
     fn write32(&mut self, offset: u32, value: u32) -> Result<(), NvStatus> {
+        if self.fail_ack && offset == MSGQ_TAIL {
+            return Err(NvStatus(0x999));
+        }
         self.trace.push(format!("w:{offset:x}:{value:x}"));
         self.registers.insert(offset, value);
         Ok(())
     }
 
     fn surface_read(&mut self, offset: u32, out: &mut [u8]) -> Result<(), NvStatus> {
+        if self.fail_build && offset == BUILD_FIELDS[0] {
+            return Err(NvStatus(0x999));
+        }
         self.trace.push(format!(
             "l:{:x}+{:x}",
             SURFACE + u64::from(offset),
@@ -157,8 +173,9 @@ impl Io for Model {
         Ok(true)
     }
 
-    fn init_done(&mut self, _transport: &mut Transport) -> Result<(), NvStatus> {
+    fn init_done(&mut self, transport: &mut Transport) -> Result<(), NvStatus> {
         self.trace.push("n:2d".to_string());
+        self.ready_at_init = Some(transport.is_ready());
         Ok(())
     }
 
@@ -904,4 +921,141 @@ fn stock_raw_accepts_flag_byte_two() {
     // The reply overwrites request[4]/[5]; request[0] keeps the posted flag.
     assert_eq!(element[REQUEST_OFFSET as usize + 5], 0);
     assert_eq!(model.registers[&LPQ_HEAD], 1);
+}
+
+/// Gate 1 (G1): the Init built from the FB INIT message carries every field
+/// the message provides, and the queue geometry is the transport's fixed FB
+/// layout. Fixture values are [O] from the live VFIO capture
+/// (`reports/vfio-region-0000_03_00_0-stock.trace`, element 0x18200): pool
+/// 0x800 bytes at offset 0 (the silicon CMDMEM log shows 64 blocks / 2048
+/// bytes), Falcon 0x1d74, status 0. The pool is the command-memory region,
+/// not the DMEM sw-managed area; `pool >= queue windows` does not apply.
+#[test]
+fn init_from_fb_message_preserves_all_fields() {
+    let mut message = init_message(&BTreeMap::new());
+    message[0x20..0x22].copy_from_slice(&0u16.to_le_bytes());
+    message[0x22..0x24].copy_from_slice(&0x0800u16.to_le_bytes());
+    message[0x24..0x26].copy_from_slice(&0x1d74u16.to_le_bytes());
+    message[0x26] = 0;
+    let bytes: [u8; INIT_MESSAGE_BYTES] = message[..INIT_MESSAGE_BYTES].try_into().unwrap();
+    let parsed = InitMessage::parse(&bytes).expect("FB INIT message parses");
+    let transport = Transport::default();
+    let init = transport.init_from_message(&parsed).expect("Init builds");
+    assert_eq!(init.command_memory.block_count(), 64);
+    assert_eq!(init.command_memory.largest_free_bytes(), 0x800);
+    assert_eq!(init.falcon_value, 0x1d74);
+    assert!(
+        init.timer_config.is_none(),
+        "I7: timer deferred with reason"
+    );
+    let want = [
+        (0u8, 0u8, HPQ_OFFSET, ELEMENTS * COMMAND_ELEMENT),
+        (1, 1, LPQ_OFFSET, ELEMENTS * COMMAND_ELEMENT),
+        (2, 0, MSGQ_OFFSET, ELEMENTS * MESSAGE_ELEMENT),
+    ];
+    for (queue, &(index, physical, offset, bytes)) in init.queues.iter().zip(want.iter()) {
+        assert_eq!(
+            (queue.index, queue.physical_index, queue.offset, queue.bytes),
+            (index, physical, offset, bytes)
+        );
+    }
+    assert_eq!(
+        init.queues.iter().map(|queue| queue.bytes).sum::<u32>(),
+        0x8000 + 0x8000 + 0x400
+    );
+}
+
+/// Gate 2 (G1): a queue geometry that does not match the transport's fixed
+/// FB queues is a hard error (the PMU halts if the descriptors differ).
+#[test]
+fn services_install_queues_rejects_mismatched_geometry() {
+    let mut message = init_message(&BTreeMap::new());
+    message[0x20..0x22].copy_from_slice(&0u16.to_le_bytes());
+    message[0x22..0x24].copy_from_slice(&0x0800u16.to_le_bytes());
+    let bytes: [u8; INIT_MESSAGE_BYTES] = message[..INIT_MESSAGE_BYTES].try_into().unwrap();
+    let parsed = InitMessage::parse(&bytes).expect("FB INIT message parses");
+    let transport = Transport::default();
+    let mut init = transport.init_from_message(&parsed).expect("Init builds");
+    let mut model = Model::new(0);
+    let mut transport = Transport::default();
+    let mut ops = PostInitIo {
+        io: &mut model,
+        transport: &mut transport,
+    };
+    // The correct geometry passes.
+    assert!(ops.install_queues(&mut init).is_ok());
+    // One queue size wrong is a hard error.
+    init.queues[0].bytes = 0x100;
+    assert_eq!(ops.install_queues(&mut init), Err(NvStatus(0x1f)));
+}
+
+/// Gate 2 (G1): notify_clients is the only `init_done` call, it runs after
+/// the metadata/queue/falcon steps, and `ready` is already set when it runs
+/// (I1/I3).
+#[test]
+fn services_notify_calls_hook_once() {
+    let mut message = init_message(&BTreeMap::new());
+    message[0x24..0x26].copy_from_slice(&0x1d74u16.to_le_bytes());
+    let bytes: [u8; INIT_MESSAGE_BYTES] = message[..INIT_MESSAGE_BYTES].try_into().unwrap();
+    let parsed = InitMessage::parse(&bytes).expect("FB INIT message parses");
+    let mut transport = Transport::default();
+    let init = transport.init_from_message(&parsed).expect("Init builds");
+    let mut model = Model::new(0);
+    let mut ops = PostInitIo {
+        io: &mut model,
+        transport: &mut transport,
+    };
+    let mut boot = super::pmu_post_init::Boot::default();
+    let status = boot
+        .accept(init, super::pmu_post_init::PowerReady::Host, &mut ops)
+        .expect("accept");
+    assert_eq!(status.status(), NvStatus::OK);
+    let calls = model
+        .trace
+        .iter()
+        .filter(|entry| entry.as_str() == "n:2d")
+        .count();
+    assert_eq!(calls, 1, "init_done must run exactly once");
+    assert_eq!(model.ready_at_init, Some(true), "ready precedes notify");
+    assert!(model.trace.iter().any(|entry| entry.starts_with("l:")));
+    let notify = model
+        .trace
+        .iter()
+        .position(|entry| entry == "n:2d")
+        .unwrap();
+    let metadata = model
+        .trace
+        .iter()
+        .position(|entry| entry.starts_with("l:"))
+        .unwrap();
+    assert!(metadata < notify, "metadata before notify");
+    assert_eq!(transport.falcon_value(), 0x1d74);
+    assert!(transport.is_ready());
+    assert!(transport.power_ready);
+}
+
+/// Gate 3 (G1): an ACK write failure is fail-closed — Err, never ready.
+#[test]
+fn receive_init_fail_closed_on_ack_failure() {
+    let mut model = Model::new(0);
+    model.fail_ack = true;
+    model.surface[MSGQ_OFFSET as usize..][..MESSAGE_ELEMENT as usize]
+        .copy_from_slice(&init_message(&BTreeMap::new()));
+    let mut transport = Transport::default();
+    assert_eq!(transport.receive_init(&mut model), Err(NvStatus(0x999)));
+    assert!(!transport.is_ready());
+}
+
+/// Gate 3 (G1, E1): a lifecycle failure (metadata) is fail-closed through the
+/// kernel's `Ok(non-OK)` channel (STATE_INIT_FAILED), never ready.
+#[test]
+fn receive_init_fail_closed_on_metadata_failure() {
+    let mut model = Model::new(0);
+    model.fail_build = true;
+    model.surface[MSGQ_OFFSET as usize..][..MESSAGE_ELEMENT as usize]
+        .copy_from_slice(&init_message(&BTreeMap::new()));
+    let mut transport = Transport::default();
+    assert_eq!(transport.receive_init(&mut model), Ok(NvStatus(0x999)));
+    assert!(!transport.is_ready());
+    assert!(transport.has_failed());
 }

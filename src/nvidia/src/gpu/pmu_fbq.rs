@@ -35,8 +35,9 @@
 //! a request timed out.  The outer `Err` is a provider failure or one of
 //! these refusals; the inner status is what the original returns.
 use super::{
+    bringup::ExecutedStatus,
     pmu_command_memory::{Allocation, CommandMemory},
-    pmu_events, pmu_irq_service,
+    pmu_events, pmu_init, pmu_irq_service, pmu_post_init,
     pmu_reply::firmware_status,
 };
 use nv_rs_abi::NvStatus;
@@ -386,6 +387,10 @@ pub struct Transport {
     /// When set, a wait pass that sees the PMU interrupt runs the class's
     /// interrupt service with this gate.
     pub interrupt_entry: Option<pmu_irq_service::Gate>,
+    /// G1: the OEM INIT lifecycle reached its power-ready step.
+    power_ready: bool,
+    /// G1: the timer config the OEM INIT lifecycle published (deferred, I7).
+    post_timer: [u8; 20],
 }
 
 impl Default for Transport {
@@ -406,6 +411,8 @@ impl Default for Transport {
             rejected_messages: 0,
             detach_pending: false,
             interrupt_entry: None,
+            power_ready: false,
+            post_timer: [0; 20],
         }
     }
 }
@@ -435,15 +442,63 @@ impl Transport {
             .map(|memory| (memory.block_count(), memory.largest_free_bytes()))
     }
 
+    /// The OEM INIT `Init` model for this transport (G1): the FB queues are
+    /// fixed (HPQ/LPQ/MSGQ in the surface), the command pool and the Falcon
+    /// value come from the message, and the timer config is absent on this
+    /// route (I7: the captured stock stream has no timer-install step; the
+    /// DMEM-route timer payload is out of G1 scope).
+    fn init_from_message(&self, message: &InitMessage) -> Option<pmu_init::Init> {
+        let command_memory = CommandMemory::new(
+            u32::from(message.memory_offset),
+            u32::from(message.memory_bytes),
+        )
+        .ok()?;
+        Some(pmu_init::Init {
+            queues: [
+                pmu_init::Queue {
+                    index: 0,
+                    physical_index: 0,
+                    offset: HPQ_OFFSET,
+                    bytes: ELEMENTS * COMMAND_ELEMENT,
+                },
+                pmu_init::Queue {
+                    index: 1,
+                    physical_index: 1,
+                    offset: LPQ_OFFSET,
+                    bytes: ELEMENTS * COMMAND_ELEMENT,
+                },
+                pmu_init::Queue {
+                    index: 2,
+                    physical_index: 0,
+                    offset: MSGQ_OFFSET,
+                    bytes: ELEMENTS * MESSAGE_ELEMENT,
+                },
+            ],
+            command_memory,
+            falcon_value: message.falcon_value,
+            timer_config: None,
+        })
+    }
+
     /// The transport's teardown at unload (_nv052443rm with the kernel-side
     /// object's _nv051831rm): nothing is ready or pending afterwards.
     pub fn shut_down(&mut self) {
         self.ready = false;
         self.pending = None;
         self.memory = None;
+        self.power_ready = false;
+        self.post_timer = [0; 20];
     }
 
     /// The first message: _nv052433rm with the PMU not yet initialised.
+    ///
+    /// G1: the OEM INIT callback order (`_nv051847rm` steps 2–8) runs through
+    /// `pmu_post_init::Boot`: metadata, timer, queue owners, Falcon value,
+    /// then the client walk (`notify_clients`, the only `init_done` caller).
+    /// `ready` is set only inside that lifecycle (I1); the ACK is written
+    /// immediately after a successful parse (I2, in this prologue because the
+    /// firmware-status check must precede the lifecycle and the `Boot` /
+    /// `Services` signatures are symbol-pinned in `pci.rs`).
     pub fn receive_init<S: Io>(&mut self, io: &mut S) -> Result<NvStatus, NvStatus> {
         if self.ready || self.failed {
             return Err(INVALID_STATE);
@@ -464,18 +519,35 @@ impl Transport {
             self.failed = true;
             return Ok(status);
         }
-        for (field, offset) in self.build.iter_mut().zip(BUILD_FIELDS) {
-            io.surface_read(offset, field)?;
-        }
+        let Some(init) = self.init_from_message(&message) else {
+            self.failed = true;
+            return Ok(INVALID_STATE);
+        };
         self.memory = CommandMemory::new(
             u32::from(message.memory_offset),
             u32::from(message.memory_bytes),
         )
         .ok();
-        self.falcon_value = message.falcon_value;
-        self.ready = true;
-        io.init_done(self)?;
-        Ok(NvStatus::OK)
+        let mut boot = pmu_post_init::Boot::default();
+        let mut ops = PostInitIo {
+            io,
+            transport: self,
+        };
+        let result = boot.accept(init, pmu_post_init::PowerReady::Host, &mut ops);
+        // E1: an accept failure keeps the kernel's STATE_INIT_FAILED channel
+        // (`Ok(non-OK)`); only IO failures in the prologue keep the Err
+        // channel, exactly as before G1.
+        match result {
+            Ok(status) if status.status() == NvStatus::OK => Ok(NvStatus::OK),
+            Ok(status) => {
+                self.failed = true;
+                Ok(status.status())
+            }
+            Err(status) => {
+                self.failed = true;
+                Ok(status)
+            }
+        }
     }
 
     /// The message loop of _nv052433rm: every message present.
@@ -985,6 +1057,85 @@ impl Transport {
         } else {
             GENERIC
         })
+    }
+}
+
+/// G1: the `pmu_post_init::Services` implementation over one PMU transport.
+/// Every method runs inside `Boot::accept`; `notify_clients` is the only
+/// caller of `Io::init_done` (the post path), and `update_falcon_value` holds
+/// the single `ready = true` write (I1/I3).
+struct PostInitIo<'a, S: Io> {
+    io: &'a mut S,
+    transport: &'a mut Transport,
+}
+
+fn queues_match(init: &pmu_init::Init) -> bool {
+    let want = [
+        (0u8, 0u8, HPQ_OFFSET, ELEMENTS * COMMAND_ELEMENT),
+        (1, 1, LPQ_OFFSET, ELEMENTS * COMMAND_ELEMENT),
+        (2, 0, MSGQ_OFFSET, ELEMENTS * MESSAGE_ELEMENT),
+    ];
+    init.queues
+        .iter()
+        .zip(want)
+        .all(|(queue, (index, physical, offset, bytes))| {
+            queue.index == index
+                && queue.physical_index == physical
+                && queue.offset == offset
+                && queue.bytes == bytes
+                && queue.offset.checked_add(queue.bytes).is_some()
+        })
+}
+
+impl<S: Io> pmu_post_init::Services for PostInitIo<'_, S> {
+    fn refresh_metadata(&mut self) -> Result<(), NvStatus> {
+        for (field, offset) in self.transport.build.iter_mut().zip(BUILD_FIELDS) {
+            self.io.surface_read(offset, field)?;
+        }
+        Ok(())
+    }
+
+    /// The FB INIT message carries no timer payload (I7): the timer config is
+    /// deferred with the captured-stream reason in `docs/g1-invariants.md`.
+    fn uses_firmware_timer_config(&mut self) -> Result<bool, NvStatus> {
+        Ok(false)
+    }
+
+    fn publish_timer_config(&mut self, config: [u8; 20]) -> Result<(), NvStatus> {
+        self.transport.post_timer = config;
+        Ok(())
+    }
+
+    fn report_invalid_timer_config(&mut self) {}
+
+    /// Validate the queue geometry against the fixed FB queues; a mismatch is
+    /// a hard error (the PMU halts if the descriptors do not match its own).
+    fn install_queues(&mut self, init: &mut pmu_init::Init) -> Result<ExecutedStatus, NvStatus> {
+        if !queues_match(init) {
+            return Err(NvStatus(0x1f));
+        }
+        Ok(ExecutedStatus::completed(NvStatus::OK))
+    }
+
+    fn update_falcon_value(&mut self, value: u16) -> Result<(), NvStatus> {
+        self.transport.falcon_value = value;
+        self.transport.ready = true; // I1: the single `ready = true` write
+        Ok(())
+    }
+
+    fn delegate_client_notification(&mut self) -> Result<bool, NvStatus> {
+        Ok(false)
+    }
+
+    /// The OEM client walk (_nv051824rm) position: the existing post hook.
+    fn notify_clients(&mut self) -> Result<ExecutedStatus, NvStatus> {
+        self.io.init_done(self.transport)?;
+        Ok(ExecutedStatus::completed(NvStatus::OK))
+    }
+
+    fn publish_power_ready(&mut self, _route: pmu_post_init::PowerReady) -> Result<(), NvStatus> {
+        self.transport.power_ready = true;
+        Ok(())
     }
 }
 
