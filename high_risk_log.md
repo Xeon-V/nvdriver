@@ -118,4 +118,4 @@ High-risk log:
 
 33. Command: follow-up `git push` of the local docs commit (`5d08210`, audit record for the review hand-off) to `voyager/safe` (owner: "local yes"), via the same 0600 askpass; then verify the PR head.
     Why: refreshes the public PR head so reviewers see the audit trail matching the review request; fast-forward only, no history rewrite.
-    Result: record sha and verification here; no secrets, askpass removed.
+    Result: **pushed** `852c3f4f..66ce065f`; `ls-remote` = `66ce065f1ce8849ce7babaaf9fef06e5110a2970`; PR #534 head is now **`66ce065f1c`**, 388 commits, draft=false, state open. Askpass removed; token not printed or committed. (One further local docs commit records this result and is not pushed, so the local branch is 1 ahead of the PR head.)
