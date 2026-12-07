@@ -966,6 +966,34 @@ that the loaded point is one 6,250 uV VID step applied by the PMU.
 `pmu_volt::P0_1380_IDLE_UV` and `P0_1380_LOADED_UV` pin both points, and
 `target_volt_uv_for_ndiv(184)` equals the loaded one.
 
+## 2026-12-07b: the VOLT device entry's VBIOS source is the P[27] V/F entry, not P[20]
+
+REA + offline probe for `cf2fe04`. `_nv016574rm`/`_nv060673rm` fill the
+`VOLT_DEVICE` PWM entry (`+0x874..+0x91c`) from the VBIOS object fields that
+`_nv000275rm` derives from the V/F parse (`_nv060179rm`). The V/F entry is a
+P[27] `2b1w5d` entry: on the card's own image
+(`analysis/vbios/NVIDIA.TeslaV100.32768.180223.rom`, sha256 `df2063e9…`) it
+sits at PROM `0x588b` (`10 04 18 08`, entry0
+`02 00 80 00 b8 4c 0a ff e0 93 04 00 20 d6 13 00 e0 93 04 01 40 42 0f 00`)
+and parses to min 300,000 / max 1,300,000 / base 300,000 / range 1,000,000 /
+step 6,250 / pwm 0x80 / source 0xff — byte-identical to the driver's
+`gv100_v100_pcie()` constant.
+
+The previous call site instead passed `vbios_tables::volt_table_slice`
+(the P[20] VOLT-device table at `0x33a40`, 28-byte entries) to
+`VbiosVoltConfig::parse_vbios`. Under the P[27] layout P[20] decodes to min
+1,245,384 / max 16,777,215 / base 32 / range 10,551,264, i.e. a garbage PWM
+entry. On this board the path was masked because the power bring-up takes the
+captured image first, leaving the hardcoded fallback; the call site still
+must not feed the wrong table. `locate_p27_table`'s scan is NOT a substitute
+today: it selects a different table at `0x7c0c` (header `10 07 2a 0a`,
+42-byte entries) whose parse is also implausible. Wiring a VBIOS-driven
+config therefore needs the OEM V/F slot chain (BIT 'P' slot -> V/F table), not
+a scan; the constant stays until that REA lands.
+
+Tests: `the_board_vf_entry_matches_the_real_rom` and
+`the_p20_volt_table_is_not_the_vf_source` (gated on `NV_RS_VBIOS_ROM`).
+
 ## W33 hardware result — 2026-12-07
 
 The first hardware run of this port (seed=0, `pmu_power=1`, `volt_groups=1`,

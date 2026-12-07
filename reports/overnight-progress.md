@@ -376,3 +376,29 @@ Done today:
 - **Remaining blocker:** hardware/live validation and 1380 MHz are still
   unverified, require the owner plus a fresh PSU cold cycle, and are not
   part of this completed offline integration. PR #534 remains draft.
+
+## 2026-12-07 (2) — offline pre-window hardening after the W33 triage
+
+- **Driver fix `cf2fe04` (VOLT device entry source):** the call site fed
+  `volt_table_slice` (P[20]; 28-byte entries) to `VbiosVoltConfig::parse_vbios`,
+  documented for the P[27] V/F table. Probe of the real
+  `analysis/vbios/NVIDIA.TeslaV100.32768.180223.rom` (sha256 `df2063e9…`):
+  P[20] at `0x33a40` decodes to min 1,245,384 / max 16,777,215 µV under that
+  layout; the real V/F entry at `0x588b` (header `10 04 18 08`) parses
+  byte-identical to `gv100_v100_pcie()`, the value the window posts today.
+  The constant stays; `locate_p27_table`'s scan picks a different table
+  (`0x7c0c`, 42-byte entries) and is deliberately NOT wired.
+- Tests: `the_board_vf_entry_matches_the_real_rom` and
+  `the_p20_volt_table_is_not_the_vf_source` (env-gated on `NV_RS_VBIOS_ROM`,
+  skip without it). `cargo fmt` clean; clippy `-D warnings` rc=0;
+  `cargo build --lib` OK; `cargo test --lib` **2015 passed / 0 failed**
+  (2 ABI + 2013 core); `make modules` rc=0, module
+  `bed92651ac6aaf07e7d25c89faa93826e829083fe9f5c254eb6de1dd8f47c623`,
+  stack 1016, IBT enforced. **New module digest for the next window.**
+- **Parked finding (out of scope, pre-existing):** with `NV_RS_VBIOS_ROM`
+  set, `gpu::gv100_pmu_tables::tests::real_rom_p_slot_0x48_is_fan_management_when_present`
+  fails at `gv100_pmu_tables_tests.rs:500` (`p_fan_mgmt_table()` → None).
+  The standard gate never exports the variable; the module and test have no
+  merge diff and are untouched by `cf2fe04`.
+- Staged windows still need the owner + a fresh PSU cold cycle; no hardware
+  was touched for any of the above.
