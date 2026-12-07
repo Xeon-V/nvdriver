@@ -4692,7 +4692,15 @@ fn pmu_built_sequence(
             log(5, k, p, a);
         }
     }
-    *field!(io, status_shape) = Some((mask, count));
+    // Only publish the copy-out shape if this boot actually validated it.
+    // A later monitor tick reads `status_shape` and would otherwise re-issue
+    // the copy-out from a boot that skipped it; on this PCIe V100 the
+    // PWR_DEVICE layout halts the PMU at command 0xa (PC 0x1bad), which is
+    // why `v100_pmu_copyout=0` exists. Without a shape the tick reads no
+    // power instead of poisoning the transport after a clean group post.
+    if copyouts > 0 {
+        *field!(io, status_shape) = Some((mask, count));
+    }
     (k, mw)
 }
 
