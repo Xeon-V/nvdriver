@@ -480,3 +480,23 @@ An external review raised four points. Verdicts against this repo:
   `test_no_fan_mmio` PASS; module unchanged
   `bed92651ac6aaf07e7d25c89faa93826e829083fe9f5c254eb6de1dd8f47c623`.
   Log `/tmp/opencode/validate-offline-fanguard.log`.
+
+## 2026-12-07 (4) — stage 1 hardware run: clean; verdict corrected
+
+Owner cold-booted 13:52:27 (pre-flight: taint 12289, `dead0007=0`, GPU1
+stock, `nvidia_rs` unloaded). `tools/w34-stage1-window.sh` ran the full
+window on module `bed92651ac6aa…`: **no freeze**, launcher rc=0, teardown
+rc=0, no halt, no Xid/AER, `dead0007=0`, GPU1 left unbound.
+- Notes: `0110=1`, `0116=1`, no `0111..0115`, no VOLT line; power
+  `stage=2 a=0xffff` + `stage=7 a=0x0` (the #526 multi-type-2 refusal, zero
+  commands); header args stock-identical; control 130 `0x0100ffd0`.
+- The old verdict expected the pre-#526 9/9 (`stage=7 a=0x9`) and failed;
+  corrected offline to pin `a=0xffff`/`a=0x0`, forbid power stage 3-5 and
+  keep stage 6 an error — 28/28 contract tests; it now PASSes this exact
+  capture (`W33-RESULT-20261207.md`, section "Stage 1 hardware result").
+- **Attribution:** the #526 guard is an ancestor of the W33 module too, so
+  `546f1b7e` and `c058dc5d` never executed in the W33 freeze — both are
+  latent fixes, not the cause. The freeze remains in the callback
+  VOLT/boost phase; stage 2 is the next experiment.
+- Evidence: `w26-window-20261207-135543.log`,
+  `w26-dmesg-20261207-135543.log`, `w24-20261207-135544.log`.
