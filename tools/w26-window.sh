@@ -44,7 +44,7 @@ if [ -z "${used:-}" ] || [ "$used" -ge 1000 ]; then
   exit 6
 fi
 
-sudo -n env NDIVS=74 STEP_WAIT=10 SSMD_PROBE="${SSMD_PROBE:-1}" INIT_TOLERANT="${INIT_TOLERANT:-0}" LATE_UNIT0C="${LATE_UNIT0C:-0}" PRE_UNIT0C="${PRE_UNIT0C:-0}" VFE_ENABLE="${VFE_ENABLE:-1}" VFE_INVALIDATE="${VFE_INVALIDATE:-1}" sh tools/w24-args.sh
+sudo -n env NDIVS="${NDIVS:-74}" NDIV="${NDIV:-74}" STEP_WAIT=10 SSMD_PROBE="${SSMD_PROBE:-1}" INIT_TOLERANT="${INIT_TOLERANT:-0}" LATE_UNIT0C="${LATE_UNIT0C:-0}" PRE_UNIT0C="${PRE_UNIT0C:-0}" VFE_ENABLE="${VFE_ENABLE:-1}" VFE_INVALIDATE="${VFE_INVALIDATE:-1}" V100_PMU_SEED="${V100_PMU_SEED:-1}" INIT_GROUPS="${INIT_GROUPS:-0}" VOLT_GROUPS="${VOLT_GROUPS:-0}" VOLT_PROBE="${VOLT_PROBE:-0}" VOLT_EARLY="${VOLT_EARLY:-0}" VOLT_INIT="${VOLT_INIT:-0}" VOLT_SET_LATE="${VOLT_SET_LATE:-0}" VOLT_AUTO="${VOLT_AUTO:-0}" PMU_POWER="${PMU_POWER:-0}" PMU_COPYOUT="${PMU_COPYOUT:-0}" P0_VOLT_UV="${P0_VOLT_UV:-0}" PORT_MODE="${PORT_MODE:-0}" sh tools/w24-args.sh
 rc=$?
 mark "w24 rc=$rc"
 mark "=== header d0..d3 ==="
@@ -59,6 +59,12 @@ mark "=== late SSMD/unit0c ==="
 sudo -n dmesg | grep -E "bringup note 5356(008f|0150)" | tail -4
 mark "=== late interleaved / runtime 564f04 ==="
 sudo -n dmesg | grep -E "bringup note 564f04(0[0-5]|f0)" | tail -12
+mark "=== port power stages 1-9 ==="
+sudo -n dmesg | grep -E "GV100 PMU power" | tail -14
+mark "=== port volt posts ==="
+sudo -n dmesg | grep -E "GV100 PMU VOLT|PMU CMDSTEP|PMU RXFAIL" | tail -12
+mark "=== port build magic ==="
+sudo -n dmesg | grep -E "bringup note 504d00b[0-9a-f]" | tail -8
 mark "=== alarm ==="
 sudo -n dmesg | grep -E "414300ff|Xid|AER" | tail -5
 sudo -n dmesg > "$QA/w26-dmesg-$STAMP.log"

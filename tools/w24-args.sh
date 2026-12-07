@@ -15,6 +15,7 @@ set -u
 export RTK_DISABLED=1
 BDF=0000:03:00.0
 NDIVS=${NDIVS:-"74"}
+NDIV=${NDIV:-74}
 SSMD_PROBE=${SSMD_PROBE:-1}
 INIT_TOLERANT=${INIT_TOLERANT:-0}
 LATE_UNIT0C=${LATE_UNIT0C:-1}
@@ -22,17 +23,33 @@ PRE_UNIT0C=${PRE_UNIT0C:-0}
 VFE_ENABLE=${VFE_ENABLE:-1}
 VFE_INVALIDATE=${VFE_INVALIDATE:-1}
 STEP_WAIT=${STEP_WAIT:-8}
+# OBJVOLT/INIT port knobs: defaults keep every earlier window unchanged.
+V100_PMU_SEED=${V100_PMU_SEED:-1}
+INIT_GROUPS=${INIT_GROUPS:-0}
+VOLT_GROUPS=${VOLT_GROUPS:-0}
+VOLT_PROBE=${VOLT_PROBE:-0}
+VOLT_EARLY=${VOLT_EARLY:-0}
+VOLT_INIT=${VOLT_INIT:-0}
+VOLT_SET_LATE=${VOLT_SET_LATE:-0}
+VOLT_AUTO=${VOLT_AUTO:-0}
+PMU_POWER=${PMU_POWER:-0}
+PMU_COPYOUT=${PMU_COPYOUT:-0}
+P0_VOLT_UV=${P0_VOLT_UV:-0}
+# PORT_MODE=1 drops the seed-path INIT PERF 2 expectation (the port posts
+# Perf/Pmgr and VOLT from the INIT client callback instead).
+PORT_MODE=${PORT_MODE:-0}
 QA=/home/master/.cache/driver-qa
 STAMP=$(date +%Y%m%d-%H%M%S)
 LOG=$QA/w24-$STAMP.log
 exec >>"$LOG" 2>&1
 mark() { echo "$(date +%H:%M:%S) $*"; sync; }
 notes() {
-  dmesg | grep -E 'bringup note (5356|564f0|414300ff)|PMU CMDSTEP' | tail -60 | tr '\n' '|'
+  dmesg | grep -E 'bringup note (5356|564f0|414300ff)|PMU CMDSTEP|GV100 PMU (power|VOLT)' | tail -60 | tr '\n' '|'
 }
 
 cd /home/master/nvdriver-voyager || exit 1
 mark "W24 start boot=$(uptime -s) ndivs='$NDIVS' vfe=$VFE_ENABLE inv=$VFE_INVALIDATE pre=$PRE_UNIT0C late=$LATE_UNIT0C tolerant=$INIT_TOLERANT seed=$(sha256sum /lib/firmware/nvidia-rs/pmu-seed/0000-03-00.0.bin | cut -d' ' -f1) module=$(sha256sum kernel-open/nvidia_rs.ko | cut -d' ' -f1)"
+mark "W24 knobs seed=$V100_PMU_SEED init_groups=$INIT_GROUPS volt_groups=$VOLT_GROUPS volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO pmu_power=$PMU_POWER pmu_copyout=$PMU_COPYOUT p0_volt_uv=$P0_VOLT_UV ndiv=$NDIV port_mode=$PORT_MODE"
 /home/master/sm70-guard.sh >/dev/null 2>&1 && mark "guard PASS" || mark "guard FAIL"
 mark "ecc baseline gpu1: $(nvidia-smi --query-gpu=ecc.errors.corrected.aggregate.total,ecc.errors.uncorrected.aggregate.total --format=csv,noheader -i 1 2>&1 | tr '\n' ' ')"
 sudo -n dmesg -T > "$QA/w24-prewindow-$STAMP.log" 2>/dev/null
@@ -71,11 +88,11 @@ mark "unbind stock rc=$?"
 sleep 2
 insmod kernel-open/nvidia_rs.ko \
   pci_target=$BDF \
-  v100_pmu_seed=1 v100_pmu_vfe_enable=$VFE_ENABLE v100_vfe_invalidate=$VFE_INVALIDATE v100_ssmd_probe=$SSMD_PROBE v100_init_tolerant=$INIT_TOLERANT v100_late_unit0c=$LATE_UNIT0C v100_pre_unit0c=$PRE_UNIT0C \
-  v100_vf_ndiv=74 v100_p0_gpc_ndiv=74 v100_p0_gpc_max_ndiv=204 \
+  v100_pmu_seed=$V100_PMU_SEED v100_pmu_vfe_enable=$VFE_ENABLE v100_vfe_invalidate=$VFE_INVALIDATE v100_ssmd_probe=$SSMD_PROBE v100_init_tolerant=$INIT_TOLERANT v100_late_unit0c=$LATE_UNIT0C v100_pre_unit0c=$PRE_UNIT0C \
+  v100_vf_ndiv=$NDIV v100_p0_gpc_ndiv=$NDIV v100_p0_gpc_max_ndiv=204 \
   v100_p0_rail_extra_uv=0 v100_vf_period=1 v100_vf_settle=1 \
-  volt_groups=0 volt_init=0 volt_set_late=0 volt_auto=0 \
-  v100_p0_volt_uv=0 v100_pmu_power=0 v100_pmu_copyout=0 \
+  volt_groups=$VOLT_GROUPS volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY init_groups=$INIT_GROUPS \
+  v100_p0_volt_uv=$P0_VOLT_UV v100_pmu_power=$PMU_POWER v100_pmu_copyout=$PMU_COPYOUT \
   runtime_engines=1
 mark "insmod rc=$?"
 sleep 3
@@ -97,7 +114,9 @@ if [ -n "$bad" ]; then
   rmmod nvidia_rs 2>/dev/null
   exit 6
 fi
-if dmesg | grep -q 'bringup note 535600e5'; then
+if [ "$PORT_MODE" = 1 ]; then
+  mark "INIT PERF 2 check skipped (port mode: seed path not replayed)"
+elif dmesg | grep -q 'bringup note 535600e5'; then
   mark "INIT PERF 2 skipped 0x56 (known PCIe); runtime retries"
 elif dmesg | grep -q 'bringup note 535600e6'; then
   mark "INIT PERF 2 skipped by VFE_ENABLE=0; runtime retries"
@@ -109,6 +128,9 @@ else
   rmmod nvidia_rs 2>/dev/null
   exit 7
 fi
+mark "port magic: $(dmesg | grep -E 'bringup note 504d00b[67]' | tail -2 | tr '\n' '|')"
+mark "port power: $(dmesg | grep -E 'GV100 PMU power' | tail -12 | tr '\n' '|')"
+mark "port volt: $(dmesg | grep -E 'GV100 PMU VOLT|PMU CMDSTEP|PMU RXFAIL' | tail -8 | tr '\n' '|')"
 c19=$(dmesg | grep -E 'bringup note (53560112|564f0440)' | tail -2 | tr '\n' ' ')
 mark "class-0x19: ${c19:-absent}"
 surface=$(python3 - <<'PY'
@@ -171,6 +193,8 @@ done
 
 mark "final notes: $(notes)"
 mark "final alarm: $(dmesg | grep -E '414300ff|Xid|AER' | tail -3 | tr '\n' ' ')"
+mark "final port power: $(dmesg | grep -E 'GV100 PMU power' | tail -12 | tr '\n' '|')"
+mark "final port volt: $(dmesg | grep -E 'GV100 PMU VOLT|PMU CMDSTEP|PMU RXFAIL' | tail -12 | tr '\n' '|')"
 
 # Teardown: the fork first, never the stock rebind (known kernel NULL deref).
 timeout 60 sh -c "echo $BDF > /sys/bus/pci/drivers/nvidia_rs/unbind" 2>/dev/null
