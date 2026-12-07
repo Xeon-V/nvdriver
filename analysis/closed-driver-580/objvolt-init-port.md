@@ -1017,6 +1017,14 @@ GV100 path must reproduce that order (`pmu_post_init::Boot`), and the
 message's cumulative queue sizes must be fed to `_nv028633rm` semantics
 (`size>>1`), which `pmu_init::decode` currently models as per-queue lengths.
 
+**Offline check of the real message (negative result):** the local BAR2
+captures (`/home/master/analysis/vbios/live-v100-bar2-*.bin`) hold no valid
+INIT element at `0x10200` — the captured element is `00 00 00 00 …`
+(`unit=0`, `size=0`; the OEM itself refuses `unit == 0` with
+`RX_UNIT_ZERO`). The field mapping therefore stays REA-derived; a live
+capture would need the message taken while the PMU is in INIT (before the
+tail is advanced), which no existing capture has.
+
 
 
 ## 2026-12-07c: `_nv051847rm` re-REA — exact order, and why the GV100 path must not post first
