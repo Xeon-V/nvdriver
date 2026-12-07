@@ -38,6 +38,9 @@ P0_VOLT_UV=${P0_VOLT_UV:-0}
 # PORT_MODE=1 drops the seed-path INIT PERF 2 expectation (the port posts
 # Perf/Pmgr and VOLT from the INIT client callback instead).
 PORT_MODE=${PORT_MODE:-0}
+# open_trace=1 enables the open-path step notes (0x4c4700f0) that bracket
+# pre-init/init/load and the upper levels; off preserves every earlier window.
+OPEN_TRACE=${OPEN_TRACE:-0}
 QA=/home/master/.cache/driver-qa
 STAMP=$(date +%Y%m%d-%H%M%S)
 LOG=$QA/w24-$STAMP.log
@@ -49,7 +52,7 @@ notes() {
 
 cd /home/master/nvdriver-voyager || exit 1
 mark "W24 start boot=$(uptime -s) ndivs='$NDIVS' vfe=$VFE_ENABLE inv=$VFE_INVALIDATE pre=$PRE_UNIT0C late=$LATE_UNIT0C tolerant=$INIT_TOLERANT seed=$(sha256sum /lib/firmware/nvidia-rs/pmu-seed/0000-03-00.0.bin | cut -d' ' -f1) module=$(sha256sum kernel-open/nvidia_rs.ko | cut -d' ' -f1)"
-mark "W24 knobs seed=$V100_PMU_SEED init_groups=$INIT_GROUPS volt_groups=$VOLT_GROUPS volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO pmu_power=$PMU_POWER pmu_copyout=$PMU_COPYOUT p0_volt_uv=$P0_VOLT_UV ndiv=$NDIV port_mode=$PORT_MODE"
+mark "W24 knobs seed=$V100_PMU_SEED init_groups=$INIT_GROUPS volt_groups=$VOLT_GROUPS volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO pmu_power=$PMU_POWER pmu_copyout=$PMU_COPYOUT p0_volt_uv=$P0_VOLT_UV ndiv=$NDIV port_mode=$PORT_MODE open_trace=$OPEN_TRACE"
 /home/master/sm70-guard.sh >/dev/null 2>&1 && mark "guard PASS" || mark "guard FAIL"
 mark "ecc baseline gpu1: $(nvidia-smi --query-gpu=ecc.errors.corrected.aggregate.total,ecc.errors.uncorrected.aggregate.total --format=csv,noheader -i 1 2>&1 | tr '\n' ' ')"
 sudo -n dmesg -T > "$QA/w24-prewindow-$STAMP.log" 2>/dev/null
@@ -93,7 +96,7 @@ insmod kernel-open/nvidia_rs.ko \
   v100_p0_rail_extra_uv=0 v100_vf_period=1 v100_vf_settle=1 \
   volt_groups=$VOLT_GROUPS volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY init_groups=$INIT_GROUPS \
   v100_p0_volt_uv=$P0_VOLT_UV v100_pmu_power=$PMU_POWER v100_pmu_copyout=$PMU_COPYOUT \
-  runtime_engines=1
+  open_trace=$OPEN_TRACE runtime_engines=1
 mark "insmod rc=$?"
 sleep 3
 mark "rs loaded: $(lsmod | grep nvidia_rs | tr '\n' ' ')"
