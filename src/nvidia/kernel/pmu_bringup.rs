@@ -1521,7 +1521,10 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                 // VFE/PMGR state exists when the VOLT handler runs.
                 #[cfg(not(nv_rs_edu_guest))]
                 if unsafe { nv_rs_v100_pmu_power() } {
-                    runtime_pmu_power_bringup(self);
+                    // `receive_init` still holds this transport while the
+                    // callback runs: thread it through instead of fetching
+                    // the same field again (see the `field!` invariant).
+                    runtime_pmu_power_bringup(self, transport);
                 }
                 let req_volt_uv = auto_volt_target_uv(self, override_uv);
                 let saved_wait = *field!(self, wait_us_override);
@@ -3162,7 +3165,8 @@ impl gr_bringup::WhileLoaded for Start<'_, '_> {
                                     && (unsafe { nv_rs_v100_pmu_power() }
                                         || ina3221_loc.is_none())
                                 {
-                                    runtime_pmu_power_bringup(&mut io);
+                                    let transport = field!(io, transport);
+                                    runtime_pmu_power_bringup(&mut io, transport);
                                 } else {
                                     drop(field!(io, pmu_vbios).take());
                                 }
@@ -4523,7 +4527,11 @@ fn pmu_write_copy_out(io: &mut PmuIo<'_, '_>, mask: u32, count: u16) -> Result<(
 /// 0x8000_0000 | status on a transport error; PMU CPUCTL).
 #[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
-fn pmu_send_built(io: &mut PmuIo<'_, '_>, cmd: usize) -> (u32, u32) {
+fn pmu_send_built(
+    io: &mut PmuIo<'_, '_>,
+    transport: &mut pmu_fbq::Transport,
+    cmd: usize,
+) -> (u32, u32) {
     let Some(len) = gv100_pmu_tables::request_len(cmd) else {
         return (0x8000_ffff, 0);
     };
@@ -4536,10 +4544,7 @@ fn pmu_send_built(io: &mut PmuIo<'_, '_>, cmd: usize) -> (u32, u32) {
         buf[i] = black_box(gv100_pmu_tables::request_byte(cmd, i));
         i += 1;
     }
-    let st = match {
-        let transport = field!(io, transport);
-        transport.execute_with_scratch(io, pmu_fbq::Queue::Low, &mut buf[..len], 0)
-    } {
+    let st = match transport.execute_with_scratch(io, pmu_fbq::Queue::Low, &mut buf[..len], 0) {
         Ok(st) => st.0,
         Err(st) => 0x8000_0000 | st.0,
     };
@@ -4575,7 +4580,8 @@ fn pmu_power_read(io: &mut PmuIo<'_, '_>) -> Option<u32> {
     let (st, cpuctl) = if pmu_write_copy_out(io, mask, count).is_ok() {
         let saved = *field!(io, budget);
         *field!(io, budget) = None;
-        let sent = pmu_send_built(io, gv100_pmu_tables::COPY_OUT_CMD);
+        let transport = field!(io, transport);
+        let sent = pmu_send_built(io, transport, gv100_pmu_tables::COPY_OUT_CMD);
         *field!(io, budget) = saved;
         sent
     } else {
@@ -4602,6 +4608,7 @@ fn pmu_power_read(io: &mut PmuIo<'_, '_>) -> Option<u32> {
 #[inline(never)]
 fn pmu_built_sequence(
     io: &mut PmuIo<'_, '_>,
+    transport: &mut pmu_fbq::Transport,
     gpu_id: u32,
     vb: &gv100_pmu_tables::Vbios<'_>,
     limit: usize,
@@ -4642,7 +4649,7 @@ fn pmu_built_sequence(
             }
             gv100_pmu_tables::COPY_OUT_CMD
         };
-        let (st, cpuctl) = pmu_send_built(io, cmd);
+        let (st, cpuctl) = pmu_send_built(io, transport, cmd);
         // Stage 4: (command number attempted, status, CPUCTL).
         log(4, k + 1, st, cpuctl);
         if st != 0 || cpuctl & 0x10 != 0 {
@@ -4679,7 +4686,10 @@ fn pmu_built_sequence(
 /// Runs once per GPU after the PMU is up (only with `v100_pmu_power=1`, only on GV100).
 #[cfg(not(nv_rs_edu_guest))]
 #[inline(never)]
-fn runtime_pmu_power_bringup(io: &mut PmuIo<'_, '_>) {
+fn runtime_pmu_power_bringup(
+    io: &mut PmuIo<'_, '_>,
+    transport: &mut pmu_fbq::Transport,
+) {
     let gpu_id = unsafe { nv_rs_pci_gpu_id(io.registers.pci_token()) };
     // Taken here, so the image is freed when this returns.
     let Some(captured) = field!(io, pmu_vbios).take() else {
@@ -4706,7 +4716,7 @@ fn runtime_pmu_power_bringup(io: &mut PmuIo<'_, '_>) {
     let saved = *field!(io, budget);
     *field!(io, budget) = None;
     let limit = unsafe { nv_rs_v100_pmu_groups() }.clamp(1, 9) as usize;
-    let (done, mw) = pmu_built_sequence(io, gpu_id, &vb, limit);
+    let (done, mw) = pmu_built_sequence(io, transport, gpu_id, &vb, limit);
     *field!(io, budget) = saved;
     unsafe { nv_rs_pmu_power_log(gpu_id, 7, done, mw, 0) };
 }
