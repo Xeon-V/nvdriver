@@ -567,3 +567,12 @@ stage-1 verdict.
   is unaffected.
 - Evidence: `w26-window-20261207-150554.log`,
   `w26-dmesg-20261207-150554.log`, `w24-20261207-150554.log`.
+- **Freeze isolation knob `130737e` (module `01ae0d3c`):** `v100_volt_phase`
+  0/1/2 as above; single build-magic check (OEM latch, no 2 s poll);
+  `VOLT_PHASE` threaded through w24/w26. Verified: fmt, `cargo build --lib`,
+  `cargo test --lib` 2015/0, `make modules` rc=0, W34 contract 28/28,
+  offline gate **37 PASS + 4 SKIP**, workspace 2032/0
+  (`/tmp/opencode/validate-offline-phase.log`).
+- **Next hardware:** phase 1 then phase 2 isolation runs (commands in
+  `HANDOVER-20261205.md`), one cold boot each; no stage verdict on those
+  runs. Phase 0 only after the hang is localized.
