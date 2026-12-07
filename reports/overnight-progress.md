@@ -576,3 +576,17 @@ stage-1 verdict.
 - **Next hardware:** phase 1 then phase 2 isolation runs (commands in
   `HANDOVER-20261205.md`), one cold boot each; no stage verdict on those
   runs. Phase 0 only after the hang is localized.
+
+## Blocked (current, 2026-12-07 15:50 UTC)
+
+- **Code, tests, gate and PR are done and green** (module `01ae0d3c`,
+  PR #534 ready for review at `df47196b`, gate 37 PASS + 4 SKIP,
+  workspace 2032/0). Nothing on the steps 2-7 list is pending.
+- **Hardware is blocked on one PSU cold cycle.** The last window left GPU1
+  unbound (by design), so `nvidia-smi`/torch see one device and
+  `sm70-guard` reports `device_count=1` (its only FAIL); `dead0007=0`,
+  taint 12289, `nvidia_rs` unloaded.
+- **First action after the cold boot:** re-run `sm70-guard` (expect PASS,
+  2 devices), then the `VOLT_PHASE=1` gate-entry run with the stage-2 knob
+  set, then `VOLT_PHASE=2` if phase 1 is clean. Each run needs its own cold
+  cycle because teardown leaves GPU1 unbound.
