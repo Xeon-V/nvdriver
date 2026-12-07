@@ -537,3 +537,33 @@ rc=0, no halt, no Xid/AER, `dead0007=0`, GPU1 left unbound.
   unserviced. Fix: route the GV100 path through `pmu_post_init::Boot` with a
   `PmuIo` `Services` impl, after REA of the five routines and `_nv059880rm`.
   No code change yet.
+- **End-to-end decode (2026-12-07d):** `_nv051847rm` order and the exact
+  queue/sw-managed/falcon/client-walk semantics are now proven from
+  Ghidra + raw assembly (`analysis/closed-driver-580/objvolt-init-port.md`
+  section 2026-12-07d, commit `999afc5`). Two corrections found: the OEM
+  latches the build magic once (no 2 s poll), and the message's queue sizes
+  are cumulative ends (`q0=msg[0x18]`, `q1=q0+msg[0x10]`,
+  `q2=q1+msg[0x12]`) while `pmu_init::decode` models per-queue lengths.
+  Those must be reconciled before wiring `Boot::accept`.
+
+## 2026-12-07 (6) — non-power rocker test: PASS
+
+Owner-requested control on the post-freeze cold boot (14:21:39): module
+`bed92651…`, `NDIV/NDIVS=172`, `PMU_POWER=0 VOLT_GROUPS=0 VOLT_INIT=0
+P0_VOLT_UV=0`, `PMU_COPYOUT=0 VOLT_PROBE=0`, `OPEN_TRACE=1`, fail-closed
+stage-1 verdict.
+
+- **Result: rc=0, verdict PASS.** `GV100 VID priv mask 0x0000008f
+  level3_locked=1`; `GV100 P0 boost active: GPC 555.0 -> 1290.0 MHz, XBAR
+  1380.0 MHz, VID duty 67 (0x43)` — the 1290 point at the unchanged boot
+  duty, i.e. no rail raise. Power refused (`stage=2 a=0xffff`,
+  `stage=7 a=0x0`), no `0111..0115`, no VOLT, no halt/Xid/AER; teardown
+  `unbind rc=0`/`rmmod rc=0`; post-run `dead0007=0`, taint 12289.
+- So the host NAFLL path and the 172 ceiling are confirmed good on this
+  module; the stage-2 freeze is specific to opening the `init_done` gate.
+- Nit parked: `w24-args.sh`'s `notes()` filter does not include the
+  `GV100 P0 boost`/`VID` lines, so they appear in dmesg but not in the
+  human-readable w24 log; the stage verdict reads the full dmesg dump and
+  is unaffected.
+- Evidence: `w26-window-20261207-150554.log`,
+  `w26-dmesg-20261207-150554.log`, `w24-20261207-150554.log`.
