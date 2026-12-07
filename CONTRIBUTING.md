@@ -63,3 +63,13 @@ python3 tools/vm/run_guest.py --iommu
 - **Stay in sync with `master`:** Fetch and rebase on `origin/master` before pushing.
 - **Add unit tests:** Every bug fix or new subsystem behavior should include host unit tests (`cargo test` or `tests/` Python tests) that fail without the fix and pass with it.
 - **Kernel compatibility:** Read [docs/KERNEL_COMPAT.md](docs/KERNEL_COMPAT.md) before adding any Linux kernel version guard.
+
+## G1 scope fence (PMU INIT lifecycle)
+
+Any change to `src/nvidia/kernel/pci.rs` in the G1 work is rejected unless it
+is a deletion. G1 touches only `src/nvidia/src/gpu/pmu_fbq.rs`,
+`pmu_post_init.rs` and `pmu_irq_service.rs` (and their tests). The
+`PmuMailbox`/`PmuPoll` types in `pci.rs` are unreferenced scaffolding for the
+DMEM route and are symbol-pinned by `codegen_audit.rs`
+(`NV_RS_AUDIT_GV100_PMU_*`): do not wire them into `Boot::accept`, and keep the
+`Boot::accept`/`Services` signatures stable.
