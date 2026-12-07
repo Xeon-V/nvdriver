@@ -629,7 +629,7 @@ stage-1 verdict.
 - **GitHub check.** PR #534: open/ready, head `110079ee`, CodeRabbit success,
   6 unresolved threads (3 critical code-addressed, 3 autopilot findings fixed
   in `39e5d99f`: atomic lock, boot-scoped reclaim, phase kept on failure),
-  `mergeable_state=dirty`. 12 local commits unpushed (including the handover).
+  `mergeable_state=dirty`. Local commits ahead of PR #534 are unpushed (including the handover).
 - **G1 wired (`8645193c`, `4b0769e2`, `ff0bb898`).** `receive_init` runs
   `Boot::accept` before any post (metadata → timer → queues → Falcon → single
   `ready` → `notify_clients`); lifecycle failures use `Ok(non-OK)` →
