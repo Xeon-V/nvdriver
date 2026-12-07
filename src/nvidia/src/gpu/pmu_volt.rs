@@ -750,7 +750,46 @@ pub const fn vfe_lookup_mhz(target_mhz: u32, a0_mhz: i32, vfe_offset_mhz: i32) -
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
+
+    /// The real board image's V/F entry, when `NV_RS_VBIOS_ROM` names it.
+    fn board_rom() -> Option<std::vec::Vec<u8>> {
+        let path = std::env::var("NV_RS_VBIOS_ROM").ok()?;
+        std::fs::read(path).ok()
+    }
+
+    /// The `gv100_v100_pcie` constant is the card's own V/F entry, not a
+    /// synthetic value: parse it back out of the 88.00.48.00.02 image.
+    #[test]
+    fn the_board_vf_entry_matches_the_real_rom() {
+        let Some(image) = board_rom() else {
+            return; // no ROM supplied; the synthetic fixture test covers the layout
+        };
+        // BIT 'P' P[27] at PROM 0x588b: header `10 04 18 08`, entry0
+        // `02 00 80 00 b8 4c 0a ff e0 93 04 00 20 d6 13 00 e0 93 04 01 40 42 0f 00`.
+        let table = image
+            .get(0x588b..0x588b + 4 + 24 * 8)
+            .expect("P[27] V/F table");
+        let config = VbiosVoltConfig::parse_vbios(table).expect("active entry");
+        assert_eq!(config, VbiosVoltConfig::gv100_v100_pcie());
+    }
+
+    /// The P[20] VOLT-device table is not the V/F source: feeding it to the
+    /// P[27] parser does not decode to the board's entry. This is why the
+    /// VOLT device writer no longer reads `volt_table_slice`.
+    #[test]
+    fn the_p20_volt_table_is_not_the_vf_source() {
+        let Some(image) = board_rom() else {
+            return;
+        };
+        let p20 = crate::gpu::vbios_tables::volt_table_slice(&image).expect("P[20] table");
+        assert_ne!(
+            VbiosVoltConfig::parse_vbios(p20),
+            Some(VbiosVoltConfig::gv100_v100_pcie())
+        );
+    }
 
     #[test]
     fn voltage_clamps_and_vf_curve_are_safe() {

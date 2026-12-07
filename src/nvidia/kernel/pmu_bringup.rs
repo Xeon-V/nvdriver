@@ -5242,16 +5242,20 @@ fn runtime_pmu_volt_init_and_scale(
     let mut dev_hdr = [0u8; pmu_volt::VOLT_DEVICE_HDR_BYTES];
     pmu_volt::write_volt_device_grp_hdr(&mut dev_hdr, 0x01);
     let mut dev_ent = [0u8; pmu_volt::VOLT_DEVICE_ENTRY_BYTES];
-    // Step 4/7: prefer the VBIOS P[20] V/F entry (parsed from the captured
-    // PROM) over the fixed GV100 fallback. The P[20] table gives per-board
-    // min/max/base UV, PWM period, source and device type. If the capture is
-    // missing (no GV100 PROM, or the P[20] table is absent), fall back to the
-    // known-good 88.00.48.00.02 value so the group post still has a valid entry.
-    let volt_config = field!(io, pmu_vbios)
-        .as_ref()
-        .and_then(|vb| vbios_tables::volt_table_slice(vb.bytes()))
-        .and_then(pmu_volt::VbiosVoltConfig::parse_vbios)
-        .unwrap_or_else(pmu_volt::VbiosVoltConfig::gv100_v100_pcie);
+    // The PWM-entry source is the board's V/F device entry (BIT 'P' P[27],
+    // `2b1w5d`; `_nv000275rm` fills VBIOS object +0x874.. from the
+    // `_nv060179rm` V/F parse). `vbios_tables::volt_table_slice` returns the
+    // P[20] VOLT-device table instead, and its 28-byte entries do not decode
+    // in that layout: on the real 88.00.48.00.02 image (sha256 df2063e9…)
+    // they parse to min 1,245,384 uV / max 16,777,215 uV, not the stock
+    // 300,000/1,300,000. This call site must therefore not feed P[20] to the
+    // P[27] parser. The real V/F entry at PROM 0x588b parses byte-identical
+    // to `gv100_v100_pcie()` (pinned by the
+    // `the_board_vf_entry_matches_the_real_rom` test), so the board-exact
+    // value stays until the OEM V/F slot chain is REA'd and a P[27] locator
+    // is validated (`locate_p27_table`'s scan currently picks a different
+    // table, 0x7c0c with 42-byte entries, on this image).
+    let volt_config = pmu_volt::VbiosVoltConfig::gv100_v100_pcie();
     pmu_volt::write_volt_device_pwm_entry(&mut dev_ent, &volt_config);
     let dev_written = io
         .surface_at(pmu_volt::SS_OFF_VOLT_DEVICE_SET, dev_hdr.len())
