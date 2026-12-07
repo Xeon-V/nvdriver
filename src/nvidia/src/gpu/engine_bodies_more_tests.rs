@@ -588,10 +588,13 @@ impl TimerServices for Replay {
         assert_eq!(r1.value(), 0);
         let r2 = self.call("_nv052999rm");
         assert_eq!(r2.value(), 0);
-        let r3 = self.any_call();
+        // _nv052999rm registration linked to VBIOS rail table rail+0x2c0 command list
+        let r3 = self.call("_nv052999rm");
         assert_eq!(r3.value(), 0);
-        let r4 = self.call("_nv028797rm");
+        let r4 = self.any_call();
         assert_eq!(r4.value(), 0);
+        let r5 = self.call("_nv028797rm");
+        assert_eq!(r5.value(), 0);
         Ok(())
     }
     fn msenc_init_unlocked_calls(&mut self) -> Service<ExecutedStatus> {
