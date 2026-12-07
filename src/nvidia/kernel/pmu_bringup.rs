@@ -4658,22 +4658,36 @@ fn pmu_built_sequence(
     let log = |stage: u32, a: u32, b: u32, c: u32| unsafe {
         nv_rs_pmu_power_log(gpu_id, stage, a, b, c);
     };
-    let Some((mask, count)) = gv100_pmu_tables::pwr_device_status_shape(vb) else {
-        log(2, 0xffff, 0, 0);
-        return (0, 0);
+    // The PWR_DEVICE shape is required only by the copy-outs. On this PCIe
+    // board the P[10] table has several derived devices and the PWR_DEVICE
+    // builder refuses the group (#136), so the shape is absent; the remaining
+    // VFE/PMGR SETs are still the prerequisite the VOLT handler dereferences.
+    // Gating the whole sequence on this shape posted nothing and left VOLT to
+    // run without that state (the stage-2 `a=0xffff` log).
+    let shape = gv100_pmu_tables::pwr_device_status_shape(vb);
+    let (mask, count) = match shape {
+        Some((mask, count)) => {
+            log(2, mask, u32::from(count), 0);
+            (mask, count)
+        }
+        None => {
+            log(2, 0xffff, 0, 0);
+            (0, 0)
+        }
     };
-    log(2, mask, u32::from(count), 0);
     let all = gv100_pmu_tables::GROUPS.len() as u32;
     let sets = all.min(limit as u32);
     // Three copy-outs follow the full set, as stock does. `v100_pmu_copyout=0`
     // leaves all nine SET groups posted but skips the read-only copy-outs: a
     // board whose copy-out shape the PMU rejects halts there, which would hide
-    // the VOLT path stock runs next.
-    let copyouts = if sets == all && unsafe { nv_rs_v100_pmu_copyout() } != 0 {
-        3
-    } else {
-        0
-    };
+    // the VOLT path stock runs next. Without the PWR_DEVICE shape the copy-outs
+    // cannot be built at all.
+    let copyouts =
+        if shape.is_some() && sets == all && unsafe { nv_rs_v100_pmu_copyout() } != 0 {
+            3
+        } else {
+            0
+        };
     let total = sets + copyouts;
     let mut k = 0u32;
     let mut mw = 0u32;
