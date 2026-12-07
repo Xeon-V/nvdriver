@@ -137,3 +137,11 @@ High-risk log:
 
 38. Command: phase-2 result on module `bc8b838e`.
     Result: **CLEAN — no freeze, rc=0, and the magic read is valid.** `504d0110=1`, `504d0111=0x000bbaee`, `504d00b6=0`, `504d00b7=0xa7c66ad2` (correct build magic), no `0112..0115/0117`, no Xid/AER, `dead0007=0`, teardown clean. Together with phase 1 this proves the gate entry and the `0x10610` read are safe; the freeze is strictly behind them (the #526 power early-return or the VOLT surface writes/RPCs). Logs: `w26-window-20261207-182825.log`, `w24-20261207-182825.log`.
+
+39. Command: GitHub check for PR #534 before the cold boot — read-only REST/GraphQL queries with the owner token (`/home/master/.config/fury/github_token`) via a temporary 0600 header (`/tmp/opencode/gh-header`, deleted after use; token never printed or committed).
+    Why: verify the PR/CI/review state before the next hardware window, and whether the phase fixes are on the pushed head. Reading the token is the only secret access.
+    Result: PR open, ready, head `110079ee`, `mergeable_state=dirty` (master merge pending); CodeRabbit check `success`; 6 unresolved threads — 3 critical already code-addressed by `0daffd66` (an ancestor of the head), 3 on `tools/w35-autopilot.sh` (fixed offline, entry 40). Local branch is 5 commits ahead of the PR head; not pushed. Temp header deleted; no mutations.
+
+40. Command: `tools/w35-autopilot.sh` lock/phase fixes — atomic `mkdir` claim, boot-scoped lock with stale reclaim, phase preserved when the window fails (the three CodeRabbit threads).
+    Why: the autopilot is the per-cold-boot window driver; a freeze or power loss could leave a stale marker that blocks every later run, two invocations could both reach the window, and a failed phase could advance to the wrong one.
+    Result: `sh -n` OK; a 4-case lock harness (first claim, same-boot block, stale reclaim, legacy-file reclaim) all PASS; no hardware run. Commit pending push.
