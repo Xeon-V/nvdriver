@@ -966,6 +966,59 @@ that the loaded point is one 6,250 uV VID step applied by the PMU.
 `pmu_volt::P0_1380_IDLE_UV` and `P0_1380_LOADED_UV` pin both points, and
 `target_volt_uv_for_ndiv(184)` equals the loaded one.
 
+## 2026-12-07d: end-to-end decode (Ghidra read-only + raw assembly)
+
+`DumpEndToEnd.java` (read-only, `/tmp/opencode/endtoend-dump.txt`) plus the
+raw `_nv052414rm` assembly. What is *proven*, with the decompiler's argument
+recovery corrected from the assembly:
+
+**INIT handler `_nv051847rm`** — status `_nv028473rm(msg[0x22])`; flush/magic
+`_nv052268rm` (`_nv052565rm(0x34, 0x10610, 1)`, compares
+`*(u32*)(surf+0x10610) == 0xa7c66ad2`, latches once in `gpu+0xd64`, then
+`_nv052695rm(0x10, surf+0x10614)`); build record `_nv059880rm`; then the
+queues, the sw-managed area, the falcon descriptor and the client list, in
+that order.
+
+**Queue construction `_nv052414rm`** (assembly `0xa02990`): descriptors at
+`[gpu+0x610]+0x48`, `+0xd0`, `+0x1a0`; sizes are **cumulative**:
+`q0 = msg[0x18]`, `q1 = q0 + msg[0x10]`, `q2 = q1 + msg[0x12]`, each passed
+to `_nv028633rm(index, physical_index, size, …)`. `_nv028633rm` (Ghidra)
+sets `desc+0xb8 = 1`, `desc+0xb0 = 0`, vtable entries at
+`+0x18/+0x20/+0x28/+0x30/+0x48/+0x50/+0x58/+0x60/+0x68`, and
+`desc+0x98 = size >> 1` (16-bit words). `_nv052416rm` is the reset form
+(`_nv028635rm`) with `desc+0xb8 = 2`, `desc+0xa4 = size`,
+`desc+0xa8 = physical index`, and requires `obj+0x40 != 0`.
+
+**Sw-managed area `_nv052431rm`** = `_nv052004rm(queue_obj+0x9e0, base,
+size)` with `base = msg[0x20]`, `size = msg[0x22]`: align both up to 32,
+refuse `aligned_size > 0x101f` (status `0x1a`), store aligned base at `+0`,
+`aligned_size>>5` at `+4` and `+8`, fill `+0xc..+0x8c` (32 entries) with
+`0xff`.
+
+**Falcon descriptor `_nv028435rm`**: `queue_obj+0x5d0 = msg[0x24]`.
+
+**Client list `_nv051824rm`**: `_nv053004rm()` (the initial 0x2d drain),
+then walk the `[gpu+0x18d8]` list via `+0x88` and call each node's
+`vtable+0x68`; the first non-zero status aborts.
+
+**VOLT node**: builder `_nv060690rm` (`_nv017883rm`/`_nv017897rm` bitmap,
+`_nv052999rm(obj+0xd0)`); callbacks `_nv060689rm` (`_nv053004rm`) /
+`_nv060688rm` (`_nv053003rm`) behind `_nv052305rm(obj+0xd8c == 0)`;
+callback `_nv016598rm`: flag 0 → `_nv053003rm` then `_nv060701rm`; flag
+non-zero → `_nv060700rm` → `_nv060702rm` → `_nv053004rm` (marks 7).
+`_nv060700rm` **returns 0 immediately when `obj+0x152 == 0`** (the gate is a
+silent skip), otherwise posts DEVICE (`+0x180`), RAIL (`+0x158`,
+`[obj+0x158]+0x20`) and POLICY (`+0x420`), then `_nv053004rm` marks 6.
+
+Consequence: on this firmware the queue owners and the sw-managed allocator
+exist **before** any client callback, and the VOLT gate is evaluated inside
+the client walk — not from `receive_init`'s callback with no queues. The
+GV100 path must reproduce that order (`pmu_post_init::Boot`), and the
+message's cumulative queue sizes must be fed to `_nv028633rm` semantics
+(`size>>1`), which `pmu_init::decode` currently models as per-queue lengths.
+
+
+
 ## 2026-12-07c: `_nv051847rm` re-REA — exact order, and why the GV100 path must not post first
 
 Disassembly of 580.178.04 `_nv051847rm` (`0x9f6f30`, 251 lines) and its
