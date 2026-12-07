@@ -130,3 +130,10 @@ High-risk log:
 
 36. Command: phase-1 result on module `bc8b838e` (fixed knob + bail closes).
     Result: **CLEAN — no freeze, rc=0.** `504d0110=1`, `504d0111=0x000bbaee` (768,750 µV), **no** `00b6/00b7` (the `0x10610` read never ran), no `0112..0115`, no `0117`, no VOLT/CMDSTEP, no Xid/AER, `dead0007=0`; teardown `unbind rc=0`/`rmmod rc=0`. The gate entry and the parameter/seed path are safe; the freeze is therefore the build-magic surface read (phase 2) or something behind it. Logs: `w26-window-20261207-182150.log`, `w24-20261207-182150.log`. Next: one cold cycle, then phase 2.
+
+37. Command: phase-2 run — `VOLT_PHASE=2 … P0_VOLT_UV=768750 … sh tools/w26-window.sh` (module `bc8b838e`).
+    Why: phase 1 proved gate entry safe and showed no `00b6/00b7`; phase 2 performs exactly the `0x10610` build-magic surface read and returns. A freeze here localizes the freezer to that read; a clean run moves the suspect behind it. Pre-flight 18:28: cold boot 18:25:12, `dead0007=0`, GPU1 stock, 2 devices, `sm70-guard` PASS.
+    Result: record after completion; expect `00b6=0`, `00b7=<magic>`, no posts.
+
+38. Command: phase-2 result on module `bc8b838e`.
+    Result: **CLEAN — no freeze, rc=0, and the magic read is valid.** `504d0110=1`, `504d0111=0x000bbaee`, `504d00b6=0`, `504d00b7=0xa7c66ad2` (correct build magic), no `0112..0115/0117`, no Xid/AER, `dead0007=0`, teardown clean. Together with phase 1 this proves the gate entry and the `0x10610` read are safe; the freeze is strictly behind them (the #526 power early-return or the VOLT surface writes/RPCs). Logs: `w26-window-20261207-182825.log`, `w24-20261207-182825.log`.
