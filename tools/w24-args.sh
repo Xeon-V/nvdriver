@@ -38,6 +38,9 @@ P0_VOLT_UV=${P0_VOLT_UV:-0}
 # OBJVOLT isolation: 0 full init_done block, 1 stop at gate entry, 2 stop
 # after the build-magic read. Default 0 keeps every earlier window unchanged.
 VOLT_PHASE=${VOLT_PHASE:-0}
+# Review #534: INIT-callback posts are fail-closed until the OEM INIT setup
+# exists. 1 is the supervised isolation escape hatch (unsafe; freezes).
+VOLT_UNSAFE=${VOLT_UNSAFE:-0}
 # PORT_MODE=1 drops the seed-path INIT PERF 2 expectation (the port posts
 # Perf/Pmgr and VOLT from the INIT client callback instead).
 PORT_MODE=${PORT_MODE:-0}
@@ -98,7 +101,7 @@ insmod kernel-open/nvidia_rs.ko \
   v100_vf_ndiv=$NDIV v100_p0_gpc_ndiv=$NDIV v100_p0_gpc_max_ndiv=204 \
   v100_p0_rail_extra_uv=0 v100_vf_period=1 v100_vf_settle=1 \
   volt_groups=$VOLT_GROUPS volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY init_groups=$INIT_GROUPS \
-  volt_phase=$VOLT_PHASE \
+  volt_phase=$VOLT_PHASE volt_unsafe_init_post=$VOLT_UNSAFE \
   v100_p0_volt_uv=$P0_VOLT_UV v100_pmu_power=$PMU_POWER v100_pmu_copyout=$PMU_COPYOUT \
   open_trace=$OPEN_TRACE runtime_engines=1
 insmod_rc=$?

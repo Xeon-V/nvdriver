@@ -540,6 +540,17 @@ static unsigned int v100_volt_phase = 0;
 module_param(v100_volt_phase, uint, 0444);
 MODULE_PARM_DESC(v100_volt_phase, "GV100 OBJVOLT INIT-callback phase: 0 full, 1 stop after gate entry, 2 stop after the build-magic read");
 u32 nv_rs_v100_volt_phase(void) { return v100_volt_phase; }
+
+/* Safety (review #534, critical): the GV100 INIT callback must not post
+ * client RPCs until the OEM INIT setup (queue owners, timer config,
+ * sw-managed area, build record) exists. That setup is not implemented on
+ * the GV100 path, and the gate-open run froze the host twice, so the post
+ * path is fail-closed. This opt-in exists only for supervised isolation
+ * experiments; it is unsafe and freezes this board. */
+static bool volt_unsafe_init_post = false;
+module_param(volt_unsafe_init_post, bool, 0444);
+MODULE_PARM_DESC(volt_unsafe_init_post, "UNSAFE, test only: allow INIT-callback power/VOLT posts without the OEM INIT setup; this board hard-freezes");
+bool nv_rs_volt_unsafe_init_post(void) { return volt_unsafe_init_post; }
 /* #136 follow-up: how many of the nine VBIOS-built groups to post. 1..9.
  * Values below 9 stop before PWR_DEVICE/POLICY and skip the power copy-out;
  * used to give the VOLT path the VFE/PMGR prerequisite on boards whose

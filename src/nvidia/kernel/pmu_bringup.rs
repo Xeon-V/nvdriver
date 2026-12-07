@@ -173,6 +173,7 @@ unsafe extern "C" {
     );
     fn nv_rs_v100_pmu_power() -> bool;
     fn nv_rs_v100_volt_phase() -> u32;
+    fn nv_rs_volt_unsafe_init_post() -> bool;
     fn nv_rs_v100_pmu_groups() -> u32;
     fn nv_rs_v100_pmu_copyout() -> u32;
     fn nv_rs_pmu_power_log(gpu_id: u32, stage: u32, a: u32, b: u32, c: u32);
@@ -1528,6 +1529,18 @@ impl pmu_fbq::Io for PmuIo<'_, '_> {
                     return Ok(());
                 }
                 if magic != BUILD_MAGIC {
+                    let _ = transport;
+                    return Ok(());
+                }
+                // Review #534 (critical): the callback must not post client
+                // RPCs before the OEM INIT setup (queue owners, timer
+                // config, sw-managed area, build record) exists. That setup
+                // is not implemented on the GV100 path and the gate-open
+                // run hard-froze the host twice, so the post path is
+                // fail-closed. `volt_unsafe_init_post` is the supervised
+                // isolation escape hatch and is documented unsafe.
+                if !unsafe { nv_rs_volt_unsafe_init_post() } {
+                    self.parts.notes.note(0x504d_0117, 0);
                     let _ = transport;
                     return Ok(());
                 }
