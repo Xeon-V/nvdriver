@@ -69,7 +69,7 @@ pub const IDLE_MASK_GR: u32 = 0x0000_0001;
 pub const IDLE_MASK_FB: u32 = 0x2000_0080;
 
 /// Parsed summary of a single VBIOS `BIT 'P'` `P[10]` Power Device entry (v2.0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct VbiosPwrDevice {
     pub index: u8,
     pub dev_type: u8,
@@ -78,7 +78,7 @@ pub struct VbiosPwrDevice {
 }
 
 /// Parsed summary of a single VBIOS `BIT 'P'` `P[15]` Power Channel entry (v2.0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct VbiosPwrChannel {
     pub index: u8,
     pub chan_type: u8,
