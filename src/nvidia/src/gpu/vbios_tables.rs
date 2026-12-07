@@ -94,7 +94,7 @@ impl VbiosTables {
 
 /// A table header accepted by the parser that will consume it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Located {
+pub struct Located {
     offset: usize,
     header_bytes: usize,
     entry_bytes: usize,
@@ -102,7 +102,10 @@ struct Located {
 }
 
 impl Located {
-    fn end(self) -> usize {
+    pub fn start(self) -> usize {
+        self.offset
+    }
+    pub fn end(self) -> usize {
         self.offset + self.header_bytes + self.entry_bytes * self.count
     }
 }
@@ -166,10 +169,61 @@ fn validate_volt_table(image: &[u8], offset: usize) -> Option<(usize, Located)> 
     (active != 0).then_some((active, table))
 }
 
+/// `P[27]`: tag `0x1x`, 24-byte entries (V/F), a 5..20 mV step (`_nv013044rm`).
+pub fn locate_p27_table(image: &[u8]) -> Option<Located> {
+    let mut best: Option<(usize, Located)> = None; // (active, table)
+    for offset in 0..image.len().saturating_sub(3) {
+        if !(0x10..=0x1f).contains(&image[offset]) {
+            continue;
+        }
+        let Some((active, table)) = validate_p27_table(image, offset) else {
+            continue;
+        };
+        if best.is_none_or(|(current_active, _)| active > current_active) {
+            best = Some((active, table));
+        }
+    }
+    best.map(|(_, table)| table)
+}
+
+fn validate_p27_table(image: &[u8], offset: usize) -> Option<(usize, Located)> {
+    let header_bytes = usize::from(*image.get(offset + 1)?);
+    let entry_bytes = usize::from(*image.get(offset + 2)?);
+    let count = usize::from(*image.get(offset + 3)?);
+    if !(4..=64).contains(&header_bytes)
+        || !(24..=64).contains(&entry_bytes)
+        || !(1..=16).contains(&count)
+    {
+        return None;
+    }
+    let table = Located {
+        offset,
+        header_bytes,
+        entry_bytes,
+        count,
+    };
+    if table.end() > image.len() {
+        return None;
+    }
+    let mut active = 0;
+    for index in 0..count {
+        let entry = offset + header_bytes + index * entry_bytes;
+        let dev_type = image[entry];
+        if dev_type == 0 || dev_type == 0xff {
+            continue;
+        }
+        if dev_type > 8 || image[entry + 1] > 0x7f {
+            return None;
+        }
+        active += 1;
+    }
+    (active != 0).then_some((active, table))
+}
+
 /// `P[10]`: tag `0x2x`, 8+ byte entries with a device type and I2C index
 /// (`parse_vbios_pwr_devices`). A P[15] table is rejected here because its
 /// entry carries the rail at +1 and the device index at +14.
-fn locate_power_table(image: &[u8], anchor: Option<usize>) -> Option<Located> {
+pub fn locate_power_table(image: &[u8], anchor: Option<usize>) -> Option<Located> {
     let mut best: Option<(usize, usize, Located)> = None; // (near, active, table)
     for offset in 0..image.len().saturating_sub(3) {
         if !(0x20..=0x2f).contains(&image[offset]) {
@@ -225,7 +279,7 @@ fn validate_power_table(image: &[u8], offset: usize) -> Option<(usize, Located)>
 /// `P[15]`: tag `0x2x`, 16+ byte entries whose rail is at +1 and device index
 /// at +14 (`parse_vbios_pwr_channels`). This board's 88.00.48.00.02 VBIOS has
 /// no P[15] table, so this scans without mistaking its P[10] table for one.
-fn locate_channel_table(image: &[u8], anchor: Option<usize>) -> Option<Located> {
+pub fn locate_channel_table(image: &[u8], anchor: Option<usize>) -> Option<Located> {
     let mut best: Option<(usize, usize, Located)> = None;
     for offset in 0..image.len().saturating_sub(3) {
         if !(0x20..=0x2f).contains(&image[offset]) {
