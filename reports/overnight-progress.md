@@ -411,3 +411,28 @@ Done today:
   layouts are REA'd.
 - Staged windows still need the owner + a fresh PSU cold cycle; no hardware
   was touched for any of the above.
+- **Gate at `cf2fe04`:** rc=0, **36 PASS + 4 SKIP + 0 FAIL**, workspace
+  **2032 passed / 0 failed**; module
+  `bed92651ac6aaf07e7d25c89faa93826e829083fe9f5c254eb6de1dd8f47c623`.
+  Log `/tmp/opencode/validate-offline-cf2fe04.log`.
+- **Window tooling hardened `978da1e8`** (found pre-boot by review): stage
+  wrappers pin `PMU_COPYOUT=0`, `VOLT_PROBE=0` and the per-stage
+  `NDIV`/`NDIVS`; `OPEN_TRACE` is forwarded through w26's `sudo env`;
+  `w24-args.sh` stops on an insmod failure and keeps the launcher's real
+  exit status (the old `timeout … | tail` always returned `tail`'s 0) with
+  the normal unbind/rmmod teardown and first-failure rc; the new
+  `tools/w34-verdict.py` is stage-aware and fail-closed (any halt
+  `504d0063 00000200` / power `stage=6`, `dead0007`, Xid/AER, wrong
+  `504d_0110..0116`, wrong VOLT target or a missing 1380 boost fails it),
+  and `w26` propagates its rc only with `W34_STAGE`. Evidence:
+  `python3 tests/offline/test_w34_window_contract.py` 26/26 OK; 8 mutation
+  checks each caught; `sh -n` + `py_compile` clean; temp-only fixtures
+  with a stub PATH and a banned-path guard.
+- **Next window uses `978da1e8` tools and the `bed92651…` module.** Stage 1
+  now proves the fallback path from `504d_0110`/`0116` + `stage=7 a=0x9`
+  with no `0111..0115` and no VOLT line; stage 2 the callback corner
+  (`0111/0113/0115 = 768750`, `0112=0`, `0114=3`, VOLT line
+  `load=0 set=0`, no halt); stage 3 the same at 781250 plus the achieved
+  `GPC … -> 1380.0 MHz` boost line. Any verdict failure keeps its rc.
+- Final gate on the committed HEAD (`978da1e8`) rerun after both commits;
+  result recorded in the session report and `/tmp/opencode/`.
