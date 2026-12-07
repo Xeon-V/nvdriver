@@ -128,6 +128,12 @@ exists. Teardown again raised `414300ff dead0007`, so GPU1 is left unbound
 and a cold power off is required. Dmesg:
 `/home/master/.cache/driver-qa/dmesg-20261203-voltprobe.log`.
 
+2026-12-07: a normal reboot after a **clean** (`dead0007=0`) teardown (W-1a)
+recovered GPU1 fully — the X99 BIOS re-enumerates both V100s on every boot, so
+a warm reboot is acceptable when `dead0007` is clear (confirmed again after
+W-2a). A set-region wedge is different: 2026-12-02 showed a warm reboot did not
+clear it, so cold power stays mandatory after `dead0007=1`.
+
 ## Window 2026-12-03: post-init INIT groups still refused (0xd6)
 
 The `552b20e0...` build (`init_groups=1`, `volt_groups=0`, three fixes) ran on
