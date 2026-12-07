@@ -203,3 +203,121 @@ Done today:
 ## Blockers
 
 - None.
+
+## 2026-12-07 08:22-08:27 UTC — W33 first hardware run of the OBJVOLT/INIT port: machine freeze
+
+- Run: `tools/w33-window.sh` (seed=0, pmu_power=1, volt_groups=1,
+  volt_init=1, p0_volt_uv=768750; module `509e11db…`).
+- Preconditions clean: cold boot 07:55:14, no dead0007, stock nvidia bound,
+  route idle, guard PASS, offline gate 35 PASS + 4 SKIP / 1892 tests.
+- 08:22:47 insmod OK, `/dev/nvidia-rsctl protocol 2` logged. 08:22:50
+  `nvidia-smi` first open via the RMAPI namespace launcher.
+- No further journal entry (last 08:22:47). Machine was hard-frozen and
+  externally reset; boot time 08:27:06. `panic_on_oops=0`, `panic=0`,
+  `kernel.watchdog=0`, `RuntimeWatchdogUSec=0`, `nowatchdog` — so no
+  automatic panic/watchdog reset path exists on this host.
+- After reset: both GPUs stock-bound, `dead0007=0`, no D-state, taint
+  0x3001, `nvidia-smi` P0/877 MHz/0 MiB, ECC 0.
+- Interpretation: the journald writeback window hides the last executed
+  step; the freeze is somewhere in the first open (last flushed line
+  08:22:47; the open launched 08:22:50), i.e. early bring-up. The new
+  `init_done` port path is not excluded and cannot be localized out.
+  This was the first-ever seed=0 hardware run; every earlier window
+  replayed the seed (`seed=1`).
+- Next (at freeze time; superseded by the triage section below): instrument
+  (`open_trace=1`, per-stage notes) and bisect: seed=0 with all port posts
+  off first, then `pmu_power` only, then VOLT.
+- Stop rule unchanged: any freeze/dead0007 -> external reset, no rebind.
+
+## 2026-12-07 crash triage — transport aliasing fixed, stage tracing added
+
+- **Defect (offline, reproduced by inspection):** `init_done`
+  (`src/nvidia/kernel/pmu_bringup.rs:1486`) is called by `receive_init`
+  with the live `&mut Transport` (`ready = true` is set first,
+  `src/nvidia/src/gpu/pmu_fbq.rs:476-477`). It called
+  `runtime_pmu_power_bringup(self)` (4702) → `pmu_built_sequence` (4622)
+  → `pmu_send_built` (4543), which re-fetched `field!(io, transport)` — a
+  second live `&mut Transport`, violating the `field!` invariant
+  documented at `pmu_bringup.rs:745-752`. Only the seed=0 path with
+  `pmu_power=1` (and `volt_groups`/`volt_init` closing the `init_done`
+  gate) reaches it; W25-W32 ran seed=1 and skipped it. The VOLT path
+  already used the passed transport.
+- **Fix `546f1b7e`:** `runtime_pmu_power_bringup`, `pmu_built_sequence`
+  and `pmu_send_built` take `transport: &mut pmu_fbq::Transport`;
+  `init_done` passes its callback transport; the post-`wait_init` caller
+  fetches once. No table/wire-byte change.
+- **Instrumentation `50eeddd3`:** open_trace steps 0x07..0x0b
+  (pre-init/init/load, upper levels) gated by `open_trace=1`; notes
+  `0x504d_0110..=0x0116` (init_done entry, seed gate, power post, VOLT
+  request/result, VBIOS presence) unconditional. 0x0110 stays clear of
+  the INIT-message dump (`0x0100 + word index`, 15 words). Journald can
+  still lose the tail on a freeze.
+- **Tooling:** `tools/w24-args.sh` gains `OPEN_TRACE` (default 0, so all
+  earlier windows are unchanged). The W34 scripts are corrected for this
+  board: stage 1 is seed=0 with the callback gate off, but the automatic
+  post-wait power fallback still posts the nine Perf/PMGR groups (evidence
+  below); stage 2 is the full W33 corner (`PMU_POWER=1 VOLT_GROUPS=1
+  VOLT_INIT=1 P0_VOLT_UV=768750`) because the `init_done` gate needs the
+  VOLT knobs; stage 3 is the `NDIV=184` / 781,250 µV gate. `sh -n` clean
+  on w24-args and all three stage scripts.
+- **Board fact:** no baseboard INA3221. Every recorded open logs `GV100
+  PMU PMGR gpu=0x00000300 load=0x0 poll=0xdead` (e.g. 2026-12-06
+  23:52:52), so `runtime_ina3221_init` returns `None` and the fallback at
+  `pmu_bringup.rs:3177` calls `runtime_pmu_power_bringup` on every seed=0
+  open even with `PMU_POWER=0`. That fallback completed 9/9 groups on
+  2026-12-03 (stage 7 `a=0x9`, no halt) and is the low-risk control.
+- **Second halt suspect fixed (`c058dc5d`):** `v100_pmu_copyout=0` skips
+  the three PWR_DEVICE copy-outs, but `pmu_built_sequence` still stored
+  `status_shape`; the monitor tick (`pmu_bringup.rs:3581` →
+  `pmu_power_read` at 4591) then re-issued the copy-out from that shape.
+  On this PCIe V100 the PWR_DEVICE layout halts the PMU at command 0xa
+  (PC 0x1bad, the 2026-12-03 stage-6 dump), so a `PMU_COPYOUT=0` boot
+  could poison the transport after a clean group post. The shape is now
+  published only when the copy-outs actually ran (`copyouts > 0`), so
+  the tick reads no PMU power instead. `cargo fmt` clean, `cargo build
+  --lib` OK, `cargo test --lib` 1875 passed / 157 ignored (2 suites),
+  `make modules` rc=0 (`check_kernel_module.py` passed, largest stack
+  1016), module
+  `5399681a45827caae23bff10720925d48d3ab8eabca16358969ef1bedddf2050`.
+- **Verification at `50eeddd3` / `807d6ab0`:** fmt clean; `make modules`
+  rc=0 (`check_kernel_module.py` passed, largest_stack 1016); `cargo test
+  --workspace` 1892 passed / 0 failed; module `dcfa2c41…`;
+  `tools/validate_all.sh --offline` 35 PASS + 4 SKIP + 0 FAIL, rc=0 (the
+  run started at `50eeddd3`; only the `tools/` scripts changed during it,
+  commit `807d6ab0`). The `c058dc5d` offline gate is re-run before the
+  docs commit and recorded in the final entry.
+- **GitHub (09:30 UTC):** `origin/master` advanced to `dd923181` (was
+  `cf955f9`); PR #534 is still draft, `mergeable_state=dirty` against
+  base `55f3a9ea`, head `ce0b5dba`, 1 comment (CodeRabbit skipped the
+  draft), no reviews/checks. Local `w28-late-unit0c` (`c058dc5d`) is 25
+  commits ahead of the PR head; nothing was pushed. A friendly status
+  comment `7478196136` (09:50 UTC) summarizes steps 2–7, the W33 triage
+  and the cold-boot dependency (authenticated as `Xeon-V`; no token was
+  stored in the tree).
+- **Next window (owner + fresh cold boot):** stage 1
+  (`tools/w34-stage1-window.sh`) seed=0, callback gate off, automatic
+  fallback power → stage 2 (`tools/w34-stage2-window.sh`) the full W33
+  corner (`PMU_POWER=1 VOLT_GROUPS=1 VOLT_INIT=1 P0_VOLT_UV=768750`) →
+  stage 3 (`tools/w34-stage3-window.sh`) `NDIV=184` / 781,250 µV only
+  after a clean stage 2. Any freeze: external reset, no warm reboot, no
+  rebind.
+- **Blocker (2026-12-07):** hardware re-run waits on the owner and a
+   fresh PSU cold boot; PR #534 stays draft until the 1380 gate. Nothing
+   else is blocked offline.
+
+## 2026-12-07 — completed W33 offline gate, upstream test integration
+
+- The background `c058dc5d` gate finished rc=0: **35 PASS + 4 SKIP +
+  0 FAIL**, workspace **1892 passed / 0 failed**, module SHA256
+  `5399681a45827caae23bff10720925d48d3ab8eabca16358969ef1bedddf2050`.
+  Evidence: `/tmp/opencode/validate-offline-c058dc5.log` (PASS guest,
+  guest_iommu, result_gate; live explicitly skipped). This supersedes
+  the earlier entry saying the gate was still running.
+- Owner request: **pull latest into our test**. Preserve W33 triage and
+  corrected stage scripts first, then merge `origin/master` into the local
+  `w28-late-unit0c` test branch and validate offline. No reset, rebase,
+  force update, push, PR merge or hardware execution is part of this job.
+- Generated report JSON/serial logs and untracked VFIO traces are evidence,
+  not source edits; keep them out of integration commits and preserve them.
+- Hardware blocker unchanged: an owner-present fresh PSU cold cycle and
+  a separate hardware window are required; no live gate will run here.

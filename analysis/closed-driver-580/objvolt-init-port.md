@@ -965,3 +965,25 @@ that the loaded point is one 6,250 uV VID step applied by the PMU.
 
 `pmu_volt::P0_1380_IDLE_UV` and `P0_1380_LOADED_UV` pin both points, and
 `target_volt_uv_for_ndiv(184)` equals the loaded one.
+
+## W33 hardware result — 2026-12-07
+
+The first hardware run of this port (seed=0, `pmu_power=1`, `volt_groups=1`,
+`volt_init=1`, 768,750 µV) froze the machine during the first open
+(`W33-RESULT-20261207.md`). Offline triage found a transport aliasing defect
+in the new callback path: `init_done` received the live `&mut Transport`
+from `receive_init`, but `runtime_pmu_power_bringup` re-fetched
+`field!(io, transport)` inside `pmu_send_built` (two live `&mut`, against
+the `field!` invariant). Fixed in `546f1b7e` by threading the callback
+transport through the power-post helpers; `50eeddd3` adds stage tracing
+(open_trace 0x07..0x0b, notes 0x504d_0110..0116). The port's table/entry
+writes are unchanged. The re-run is staged: seed=0 with the callback gate
+off (the automatic post-wait fallback still posts the nine Perf/PMGR
+groups, because this card has no INA3221; that fallback completed 9/9 on
+2026-12-03), then the full W33 corner (`pmu_power=1 volt_groups=1
+volt_init=1`, 768,750 µV), then `NDIV=184` / 781,250 µV only after a
+clean corner. The gate needs `p0_volt_uv`, so there is no power-only
+callback stage. A second offline fix `c058dc5d` keeps `status_shape`
+unpublished when `v100_pmu_copyout=0`, so the monitor tick cannot re-issue
+the PWR_DEVICE copy-out that halts this board's PMU at command 0xa
+(PC 0x1bad).
