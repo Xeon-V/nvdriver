@@ -595,6 +595,9 @@ impl TimerServices for Replay {
         assert_eq!(r4.value(), 0);
         let r5 = self.call("_nv028797rm");
         assert_eq!(r5.value(), 0);
+        // _nv053004rm client loop: drain 45 queued nodes, then +0x68 walk
+        let r6 = self.call("_nv053004rm");
+        assert_eq!(r6.value(), 0);
         Ok(())
     }
     fn msenc_init_unlocked_calls(&mut self) -> Service<ExecutedStatus> {

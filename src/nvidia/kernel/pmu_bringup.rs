@@ -4821,6 +4821,145 @@ fn runtime_pmu_init_groups(
             }
             return 1;
         }
+        // Write group entries from VBIOS data (Perf indices 0-3, PMGR indices 5-8)
+        // Skip gracefully if VBIOS capture or tables missing; still post header + RPC.
+        if index <= 3 || (index >= 5 && index <= 8) {
+            if let Some(captured) = field!(io, pmu_vbios).as_ref() {
+                let image = captured.bytes();
+                // Perf groups (0-3): use parse_clocks + clock programs for entries
+                if index <= 3 {
+                    if let Some(clocks) = vbios_tables::parse_clocks(image) {
+                        // Write performance_max_mhz as first u32 entry for each Perf group
+                        let off = group.surface + group.header_bytes as u32;
+                        let v = clocks.performance_max_mhz;
+                        if let Ok(at) = io.surface_at(off, 4) {
+                            let _ = io.bar2_bytes(at, 4, |i| match i {
+                                0 => (v & 0xff) as u8,
+                                1 => ((v >> 8) & 0xff) as u8,
+                                2 => ((v >> 16) & 0xff) as u8,
+                                _ => ((v >> 24) & 0xff) as u8,
+                            });
+                        }
+                        // Also write pstate values if surface has room (group2 entry 0x1e0 > 16 bytes)
+                        if index == 2 {
+                            // pstate GPC/XBAR/R1/SYS at entry+8 (u16 each)
+                            let p_at = io.surface_at(off + 8, 8);
+                            if let Ok(pat) = p_at {
+                                let _ = io.bar2_bytes(pat, 8, |i| {
+                                    let vi = i / 2;
+                                    let v = match vi {
+                                        0 => clocks.pstate_gpc_mhz,
+                                        1 => clocks.pstate_xbar_mhz,
+                                        2 => clocks.pstate_gpc_r1_mhz,
+                                        _ => clocks.pstate_sys_mhz,
+                                    };
+                                    if i % 2 == 0 {
+                                        (v & 0xff) as u8
+                                    } else {
+                                        ((v >> 8) & 0xff) as u8
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+                // PMGR groups (5-8): PWR_EQUATION, PWR_POLICY, PWR_DEVICE, PWR_CHANNEL
+                else {
+                    match group.class_id {
+                        pmu_pmgr::CLASS_PWR_EQUATION => { // index 5, class 0x26
+                            if let Some(loc) = vbios_tables::locate_p27_table(image) {
+                                let table = &image[loc.start()..loc.end()];
+                                let mut out = [pmu_pmgr::VbiosPwrChannel::default(); 16];
+                                let n = pmu_pmgr::parse_vbios_pwr_channels(table, &mut out);
+                                for (i, ch) in out.iter().enumerate().take(n) {
+                                    let entry_bytes = group.entry_bytes as usize;
+                                    let off = group.surface + group.header_bytes as u32 + (i as u32 * group.entry_bytes as u32);
+                                    if let Ok(at) = io.surface_at(off, entry_bytes) {
+                                        let _ = io.bar2_bytes(at, entry_bytes, |j| {
+                                            match j {
+                                                0 => ch.chan_type,
+                                                1 => ch.pwr_rail,
+                                                14 => ch.pwr_dev_idx,
+                                                _ => 0,
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        pmu_pmgr::CLASS_PWR_POLICY => { // index 6, class 0x27
+                            if let Some(slice) = vbios_tables::volt_table_slice(image) {
+                                let mut out = [pmu_pmgr::VbiosPwrDevice::default(); 8];
+                                let n = pmu_pmgr::parse_vbios_pwr_devices(slice, &mut out);
+                                for (i, dev) in out.iter().enumerate().take(n) {
+                                    let entry_bytes = group.entry_bytes as usize;
+                                    let off = group.surface + group.header_bytes as u32 + (i as u32 * group.entry_bytes as u32);
+                                    if let Ok(at) = io.surface_at(off, entry_bytes) {
+                                        let _ = io.bar2_bytes(at, entry_bytes, |j| {
+                                            match j {
+                                                0 => dev.dev_type,
+                                                1 => dev.i2c_dev_idx,
+                                                2 => ((dev.param0 >> 0) & 0xff) as u8,
+                                                3 => ((dev.param0 >> 8) & 0xff) as u8,
+                                                4 => ((dev.param0 >> 16) & 0xff) as u8,
+                                                5 => ((dev.param0 >> 24) & 0xff) as u8,
+                                                _ => 0,
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        pmu_pmgr::CLASS_PWR_DEVICE => { // index 7, class 0x28
+                            if let Some(loc) = vbios_tables::locate_power_table(image, None) {
+                                let table = &image[loc.start()..loc.end()];
+                                let mut out = [pmu_pmgr::VbiosPwrDevice::default(); 8];
+                                let n = pmu_pmgr::parse_vbios_pwr_devices(table, &mut out);
+                                for (i, dev) in out.iter().enumerate().take(n) {
+                                    let entry_bytes = group.entry_bytes as usize;
+                                    let off = group.surface + group.header_bytes as u32 + (i as u32 * group.entry_bytes as u32);
+                                    if let Ok(at) = io.surface_at(off, entry_bytes) {
+                                        let _ = io.bar2_bytes(at, entry_bytes, |j| {
+                                            match j {
+                                                0 => dev.dev_type,
+                                                1 => dev.i2c_dev_idx,
+                                                2 => ((dev.param0 >> 0) & 0xff) as u8,
+                                                3 => ((dev.param0 >> 8) & 0xff) as u8,
+                                                4 => ((dev.param0 >> 16) & 0xff) as u8,
+                                                5 => ((dev.param0 >> 24) & 0xff) as u8,
+                                                _ => 0,
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        pmu_pmgr::CLASS_PWR_CHANNEL => { // index 8, class 0x29
+                            if let Some(loc) = vbios_tables::locate_channel_table(image, None) {
+                                let table = &image[loc.start()..loc.end()];
+                                let mut out = [pmu_pmgr::VbiosPwrChannel::default(); 16];
+                                let n = pmu_pmgr::parse_vbios_pwr_channels(table, &mut out);
+                                for (i, ch) in out.iter().enumerate().take(n) {
+                                    let entry_bytes = group.entry_bytes as usize;
+                                    let off = group.surface + group.header_bytes as u32 + (i as u32 * group.entry_bytes as u32);
+                                    if let Ok(at) = io.surface_at(off, entry_bytes) {
+                                        let _ = io.bar2_bytes(at, entry_bytes, |j| {
+                                            match j {
+                                                0 => ch.chan_type,
+                                                1 => ch.pwr_rail,
+                                                14 => ch.pwr_dev_idx,
+                                                _ => 0,
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         let mut rpc = pmu_init_groups::build_set_rpc(group);
         let status = match transport.execute_with_scratch_data(
             io,
@@ -5065,13 +5204,20 @@ fn runtime_pmu_volt_init_and_scale(
     //    offsets (`_nv060941rm`, `_nv060968rm`, `_nv060945rm`) and issue `VOLT_LOAD` (`_nv060702rm`).
     let raw_period = io.registers.read32(0x0002_0340).unwrap_or(0xa0) & 0x0fff;
     let raw_period = if raw_period == 0 { 0xa0 } else { raw_period };
-    let boot_duty = pwm_before & 0x0fff;
-    let hw_boot_uv = pmu_volt::vid_duty_to_uv(boot_duty, raw_period);
 
     let mut dev_hdr = [0u8; pmu_volt::VOLT_DEVICE_HDR_BYTES];
     pmu_volt::write_volt_device_grp_hdr(&mut dev_hdr, 0x01);
     let mut dev_ent = [0u8; pmu_volt::VOLT_DEVICE_ENTRY_BYTES];
-    let volt_config = pmu_volt::VbiosVoltConfig::gv100_v100_pcie();
+    // Step 4/7: prefer the VBIOS P[20] V/F entry (parsed from the captured
+    // PROM) over the fixed GV100 fallback. The P[20] table gives per-board
+    // min/max/base UV, PWM period, source and device type. If the capture is
+    // missing (no GV100 PROM, or the P[20] table is absent), fall back to the
+    // known-good 88.00.48.00.02 value so the group post still has a valid entry.
+    let volt_config = field!(io, pmu_vbios)
+        .as_ref()
+        .and_then(|vb| vbios_tables::volt_table_slice(vb.bytes()))
+        .and_then(pmu_volt::VbiosVoltConfig::parse_vbios)
+        .unwrap_or_else(pmu_volt::VbiosVoltConfig::gv100_v100_pcie);
     pmu_volt::write_volt_device_pwm_entry(&mut dev_ent, &volt_config);
     let dev_written = io
         .surface_at(pmu_volt::SS_OFF_VOLT_DEVICE_SET, dev_hdr.len())
@@ -5115,7 +5261,7 @@ fn runtime_pmu_volt_init_and_scale(
     let mut rail_hdr = [0u8; pmu_volt::VOLT_RAIL_HDR_BYTES];
     pmu_volt::write_volt_rail_grp_hdr(&mut rail_hdr, 0x01, 0x01);
     let mut rail_ent = [0u8; pmu_volt::VOLT_RAIL_ENTRY_BYTES];
-    pmu_volt::write_volt_rail_logic_entry(&mut rail_ent, hw_boot_uv);
+    pmu_volt::write_volt_rail_logic_entry(&mut rail_ent, volt_config.base_uv);
     let rail_written = io
         .surface_at(pmu_volt::SS_OFF_VOLT_RAIL_SET, rail_hdr.len())
         .and_then(|at| io.bar2_bytes(at, rail_hdr.len(), |i| black_box(rail_hdr[i])))
@@ -5158,7 +5304,7 @@ fn runtime_pmu_volt_init_and_scale(
     let mut pol_hdr = [0u8; pmu_volt::VOLT_POLICY_HDR_BYTES];
     pmu_volt::write_volt_policy_grp_hdr(&mut pol_hdr, 0x01, 0x00);
     let mut pol_ent = [0u8; pmu_volt::VOLT_POLICY_ENTRY_BYTES];
-    pmu_volt::write_volt_policy_single_rail_entry(&mut pol_ent, 0x00);
+    pmu_volt::write_volt_policy_single_rail_entry(&mut pol_ent, &volt_config);
     let pol_written = io
         .surface_at(pmu_volt::SS_OFF_VOLT_POLICY_SET, pol_hdr.len())
         .and_then(|at| io.bar2_bytes(at, pol_hdr.len(), |i| black_box(pol_hdr[i])))
