@@ -11,6 +11,14 @@
 # Xid/AER/SBE/DBE, a freeze, or dead0007.  External reset only; the run
 # leaves GPU1 unbound.
 set -u
+# Pinned knobs: never inherit these from the operator's shell.  PMU_COPYOUT
+# must stay 0 (the PWR_DEVICE copy-out halts this PCIe V100 at PC 0x1bad),
+# VOLT_PROBE must stay 0 (a no-surface probe halts the PMU).  NDIV/NDIVS 184
+# below are the stock loaded point; W34_STAGE selects the fail-closed verdict
+# in w26-window.sh, and OPEN_TRACE below must reach w24 for 0x07..0x0b.
+export PMU_COPYOUT=0
+export VOLT_PROBE=0
+export W34_STAGE=3
 export SSMD_PROBE=0
 export INIT_TOLERANT=1
 export VFE_ENABLE=0

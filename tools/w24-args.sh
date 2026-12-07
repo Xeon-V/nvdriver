@@ -97,14 +97,36 @@ insmod kernel-open/nvidia_rs.ko \
   volt_groups=$VOLT_GROUPS volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY init_groups=$INIT_GROUPS \
   v100_p0_volt_uv=$P0_VOLT_UV v100_pmu_power=$PMU_POWER v100_pmu_copyout=$PMU_COPYOUT \
   open_trace=$OPEN_TRACE runtime_engines=1
-mark "insmod rc=$?"
+insmod_rc=$?
+mark "insmod rc=$insmod_rc"
+if [ "$insmod_rc" -ne 0 ]; then
+  mark "STOP: insmod failed rc=$insmod_rc; nothing loaded, no first open"
+  exit "$insmod_rc"
+fi
 sleep 3
 mark "rs loaded: $(lsmod | grep nvidia_rs | tr '\n' ' ')"
 
+# Keep the launcher's own exit status: `timeout ... | tail` returned tail's
+# rc, so a failed or timed-out first open looked like a success. Capture the
+# real rc and stop before the BAR3 surface read and the ladder; the module is
+# torn down and the first failure (not a cleanup failure) is the exit code.
 timeout -k 5 300 python3 tools/rmapi_namespace_launcher.py \
-  --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=$BDF -- nvidia-smi 2>&1 | tail -10
-mark "launcher rc=$?"
+  --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=$BDF -- nvidia-smi \
+  >"$QA/w24-launcher-$STAMP.out" 2>&1
+launcher_rc=$?
+tail -10 "$QA/w24-launcher-$STAMP.out"
+mark "launcher rc=$launcher_rc"
 mark "after first open: $(notes)"
+if [ "$launcher_rc" -ne 0 ]; then
+  mark "STOP: first open failed rc=$launcher_rc; no BAR3 read, no ladder"
+  timeout 60 sh -c "echo $BDF > /sys/bus/pci/drivers/nvidia_rs/unbind" 2>/dev/null
+  mark "unbind rs rc=$?"
+  rmmod nvidia_rs 2>/dev/null; mark "rmmod rs rc=$?"
+  if dmesg | grep -q "414300ff dead0007"; then
+    mark "DEAD0007 after failed first open: no stock rebind, no warm reboot; cold boot required"
+  fi
+  exit "$launcher_rc"
+fi
 # W29: the START (without the unit-0x0c block) must accept its 30 commands;
 # PERF 2 answers 0x56 at INIT on this PCIe VBIOS and the class-0x19 then
 # answers 0x40. Both are tolerated at INIT (the runtime VFE re-init sends

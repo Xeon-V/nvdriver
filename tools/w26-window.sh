@@ -44,7 +44,7 @@ if [ -z "${used:-}" ] || [ "$used" -ge 1000 ]; then
   exit 6
 fi
 
-sudo -n env NDIVS="${NDIVS:-74}" NDIV="${NDIV:-74}" STEP_WAIT=10 SSMD_PROBE="${SSMD_PROBE:-1}" INIT_TOLERANT="${INIT_TOLERANT:-0}" LATE_UNIT0C="${LATE_UNIT0C:-0}" PRE_UNIT0C="${PRE_UNIT0C:-0}" VFE_ENABLE="${VFE_ENABLE:-1}" VFE_INVALIDATE="${VFE_INVALIDATE:-1}" V100_PMU_SEED="${V100_PMU_SEED:-1}" INIT_GROUPS="${INIT_GROUPS:-0}" VOLT_GROUPS="${VOLT_GROUPS:-0}" VOLT_PROBE="${VOLT_PROBE:-0}" VOLT_EARLY="${VOLT_EARLY:-0}" VOLT_INIT="${VOLT_INIT:-0}" VOLT_SET_LATE="${VOLT_SET_LATE:-0}" VOLT_AUTO="${VOLT_AUTO:-0}" PMU_POWER="${PMU_POWER:-0}" PMU_COPYOUT="${PMU_COPYOUT:-0}" P0_VOLT_UV="${P0_VOLT_UV:-0}" PORT_MODE="${PORT_MODE:-0}" sh tools/w24-args.sh
+sudo -n env NDIVS="${NDIVS:-74}" NDIV="${NDIV:-74}" STEP_WAIT=10 SSMD_PROBE="${SSMD_PROBE:-1}" INIT_TOLERANT="${INIT_TOLERANT:-0}" LATE_UNIT0C="${LATE_UNIT0C:-0}" PRE_UNIT0C="${PRE_UNIT0C:-0}" VFE_ENABLE="${VFE_ENABLE:-1}" VFE_INVALIDATE="${VFE_INVALIDATE:-1}" V100_PMU_SEED="${V100_PMU_SEED:-1}" INIT_GROUPS="${INIT_GROUPS:-0}" VOLT_GROUPS="${VOLT_GROUPS:-0}" VOLT_PROBE="${VOLT_PROBE:-0}" VOLT_EARLY="${VOLT_EARLY:-0}" VOLT_INIT="${VOLT_INIT:-0}" VOLT_SET_LATE="${VOLT_SET_LATE:-0}" VOLT_AUTO="${VOLT_AUTO:-0}" PMU_POWER="${PMU_POWER:-0}" PMU_COPYOUT="${PMU_COPYOUT:-0}" P0_VOLT_UV="${P0_VOLT_UV:-0}" PORT_MODE="${PORT_MODE:-0}" OPEN_TRACE="${OPEN_TRACE:-0}" sh tools/w24-args.sh
 rc=$?
 mark "w24 rc=$rc"
 mark "=== header d0..d3 ==="
@@ -70,7 +70,16 @@ sudo -n dmesg | grep -E "414300ff|Xid|AER" | tail -5
 sudo -n dmesg > "$QA/w26-dmesg-$STAMP.log"
 mark "=== verdict ==="
 python3 tools/w26-verdict.py "$QA/w26-dmesg-$STAMP.log"
+vrc=0
+if [ -n "${W34_STAGE:-}" ]; then
+  python3 tools/w34-verdict.py --stage "$W34_STAGE" "$QA/w26-dmesg-$STAMP.log"
+  vrc=$?
+  mark "W34 stage ${W34_STAGE} verdict rc=$vrc"
+fi
 sudo -n systemctl start nvidia-persistenced.service netdata.service 2>/dev/null
 mark "monitor services restart rc=$?"
+# Keep the first failure: a nonzero w24 rc (its own evidence gate) wins over
+# the stage verdict; without W34_STAGE the W26 exit code is unchanged.
+if [ "$rc" -eq 0 ] && [ "$vrc" -ne 0 ]; then rc="$vrc"; fi
 mark "W26 window end rc=$rc"
 exit $rc
