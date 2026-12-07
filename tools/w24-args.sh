@@ -101,8 +101,7 @@ insmod kernel-open/nvidia_rs.ko \
   v100_vf_ndiv=$NDIV v100_p0_gpc_ndiv=$NDIV v100_p0_gpc_max_ndiv=204 \
   v100_p0_rail_extra_uv=0 v100_vf_period=1 v100_vf_settle=1 \
   volt_groups=$VOLT_GROUPS volt_init=$VOLT_INIT volt_set_late=$VOLT_SET_LATE volt_auto=$VOLT_AUTO volt_probe=$VOLT_PROBE volt_early=$VOLT_EARLY init_groups=$INIT_GROUPS \
-  volt_phase=$VOLT_PHASE volt_unsafe_init_post=$VOLT_UNSAFE \
-  v100_p0_volt_uv=$P0_VOLT_UV v100_pmu_power=$PMU_POWER v100_pmu_copyout=$PMU_COPYOUT \
+  v100_volt_phase=$VOLT_PHASE volt_unsafe_init_post=$VOLT_UNSAFE \  v100_p0_volt_uv=$P0_VOLT_UV v100_pmu_power=$PMU_POWER v100_pmu_copyout=$PMU_COPYOUT \
   open_trace=$OPEN_TRACE runtime_engines=1
 insmod_rc=$?
 mark "insmod rc=$insmod_rc"
